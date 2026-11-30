@@ -52,6 +52,9 @@ merge. Comment Infracost của PR chỉ có chênh ở project của root đọc
 - **Mong đợi:** `make check` của PR xanh. Giá trị sai luật (`security_hub` `always` mà `config_recording` `off` ở cùng account, cờ của
   account env đặt ở account khác…) làm mọi plan dừng ở `validation` của module; luật đủ ở
   [`variables.tf`](../../aws/modules/paid-features/variables.tf) của module, đọc lại trước khi mở PR.
+- **Bẫy:** PR đổi `managed_grafana` sang `always` (hay xoá khoá đó) có lượt `plan` đỏ `ParameterNotFound` ở
+  `data.aws_ssm_parameter.grafana_workspace` tới khi `aws/accounts/<env>` apply với cờ đó. Đỏ là đúng ý: merge khi `infra-ok`
+  xanh; giới hạn ở [mục Root được plan của `ci.md`](../reference/ci.md#root-được-plan).
 - **Buổi chọn bật phép kiểm `chuẩn ngành`**: đường mặc định của buổi chỉ chạy phép kiểm `lõi`, với giá trị của file
   ([ADR-0078](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0078-paid-features-lean-defaults.md) §6). Phép `chuẩn
   ngành` nào cần cờ nào: [mục Phép kiểm lõi và chuẩn ngành của `session-stg.md`](session-stg.md#phép-kiểm-lõi-và-chuẩn-ngành);
@@ -70,8 +73,11 @@ merge. Comment Infracost của PR chỉ có chênh ở project của root đọc
 - **Buổi prd**: prd giữa các buổi có cùng giá trị rẻ như stg; buổi prd chạy với giá trị production
   ([ADR-0078](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0078-paid-features-lean-defaults.md) §3), nên không cần bảng
   trên. Trước buổi, một PR xoá khoá `prd` khỏi file (mọi cờ `always`) và áp theo hướng bật: `aws/baseline`, `aws/security`,
-  `aws/accounts/prd`. Sau buổi (hai lượt `sweep.sh` đã xong), một PR ghi lại khoá `prd` như trước (cả bốn cờ `off`) và áp theo hướng tắt:
-  `aws/security`, `aws/baseline`, `aws/accounts/prd`. Khoá của account dùng chung giữ nguyên ở cả hai PR.
+  `aws/accounts/prd`. Sau buổi (hai lượt `sweep.sh` đã xong, token Grafana Operator của buổi đã thu hồi bằng
+  `aws/scripts/grafana-tokens.sh prd revoke`), một PR ghi lại khoá `prd` như trước (cả bốn cờ `off`) và áp theo hướng tắt:
+  `aws/security`, `aws/baseline`, `aws/accounts/prd`. Khoá của account dùng chung giữ nguyên ở cả hai PR. Lệnh và mong đợi của cả hai
+  lượt: [`session-prd.md`, Đổi cờ prd trước buổi](session-prd.md#đổi-cờ-prd-trước-buổi) và bước 5 của [Gỡ, quét sót, trả
+  cờ](session-prd.md#gỡ-quét-sót-trả-cờ).
 - **Bẫy:** quên PR trước buổi prd thì buổi prd chạy với giá trị rẻ: phép `chuẩn ngành` cần cờ không chạy được.
 - **Kéo về:** sau merge, lấy file vừa merge về bản clone này rồi in lại cờ.
 

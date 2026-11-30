@@ -71,10 +71,10 @@ Với mỗi env của `SVP_TF_PLAN_ENVS`:
 | `aws/envs/<env>` | luôn, trừ ngoại lệ dưới đây: buổi mở (state của nó có ít nhất một resource) thì plan từ state đó; không thì plan dựng |
 
 **Plan dựng**: không có buổi thì root env plan từ state rỗng, mọi thay đổi là `create`, cùng `-var-file` như khi buổi mở, khoá media
-dùng một lần (mục [Giá trị của biến](#giá-trị-của-biến)). Mục của root trong tóm tắt mở bằng `No session open: a build from an empty
-state, with a throwaway media signing key.` rồi tới số đếm. Nhờ vậy lỗi lúc plan của root env (data source đọc baseline, validation của
-biến, precondition, quyền đọc của role plan) lộ ngay trên PR giữa các buổi, cả phần riêng của prd (cỡ `prd.tfvars`) chưa buổi nào
-apply. Logic ở hàm `plan` của `ci/terraform-plan.sh`; quyết định:
+dùng một lần (mục [Giá trị của biến](#giá-trị-của-biến)). Mục của root trong tóm tắt mở bằng
+`No session open: a build from an empty state, with a throwaway media signing key.` rồi tới số đếm. Nhờ vậy lỗi lúc plan của root
+env (data source đọc baseline, validation của biến, precondition, quyền đọc của role plan) lộ ngay trên PR giữa các buổi, cả phần
+riêng của prd (cỡ `prd.tfvars`) chưa buổi nào apply. Logic ở hàm `plan` của `ci/terraform-plan.sh`; quyết định:
 [ADR-0088](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0088-ci-plan-empty-state.md).
 
 Ngoại lệ: cờ `managed_grafana` của env là `session` trong `aws/paid-features.json` thì root env không plan khi không có buổi, vì

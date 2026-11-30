@@ -111,8 +111,12 @@ flowchart LR
   giờ ≈ $48 (24 × (H₀ + H_k)); budget `svp-prd-monthly` và budget tổng của org gửi email ở 50 %, 80 %, 100 %.
 - Ba distribution của prd (web, api, media) và ba web ACL là pay-as-you-go, có access log; prd không đăng ký gói flat-rate nào. Web ACL sót
   tính phí theo giờ, nên `sweep.sh` bắt nó.
-- MSK và ElastiCache dựng, gỡ lâu như stg ([mục Giới hạn của trang chủ buổi stg](session-stg.md#giới-hạn); số giả định của ADR-0053 §16,
-  số đo của buổi stg thay nó khi đã có).
+- MSK và ElastiCache dựng, gỡ lâu, song song với EKS trong apply của root env, như stg ([mục Giới hạn của trang chủ buổi
+  stg](session-stg.md#giới-hạn)). Số đo của buổi stg (bảng "Số đo buổi" ở [phụ lục
+  ADR-0084](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/appendix/0084-stg-msk-media-sizing.md#số-đo-buổi)): MSK 2 ×
+  `kafka.m7g.large` dựng 24m54s, destroy root env (394 tài nguyên, gồm MSK) ~17 phút; ElastiCache chưa có số riêng (giả định của
+  ADR-0053 §16). prd lớn hơn ở: ba broker thay hai, standby của RDS Multi-AZ, replica của Valkey, ba NAT gateway, và destroy chờ RDS ghi
+  final snapshot; chưa có số đo prd.
 
 ## Đổi cờ prd trước buổi
 
@@ -123,6 +127,9 @@ trước cổng promote và mốc bắt đầu 4 giờ, theo [`paid-features.md`
 cờ](paid-features.md#thứ-tự-apply-cờ):
 
 1. Một PR xoá khoá `prd` khỏi file (mọi cờ của prd thành `always`); `infra-ok` xanh, merge.
+   **Bẫy:** lượt `plan` của PR đỏ `ParameterNotFound` ở `data.aws_ssm_parameter.grafana_workspace` khi `managed_grafana` là `always`
+   và `aws/accounts/prd` chưa apply với cờ đó. Đỏ là đúng ý: merge khi `infra-ok` xanh; giới hạn ở
+   [mục Root được plan của `ci.md`](../reference/ci.md#root-được-plan).
 2. Áp theo hướng bật: `aws/baseline`, `aws/security`, `aws/accounts/prd`, mỗi root đọc plan rồi apply theo mục của root đó trong
    `paid-features.md`; plan chỉ chạm tài nguyên của bốn cờ (AMG `svp-prd`, Inspector, Security Hub, Config); plan lần hai `No changes.`
    ở cả ba.
@@ -165,7 +172,8 @@ Account dùng chung giữ giá trị của file suốt buổi. Buổi kết thú
   - **Bẫy:** thiếu thì `FAIL  <mã> …: run preflight.sh quotas prd request`: xin tăng bằng đúng lệnh đó, chờ `APPROVED` trước buổi. Quota
     vCPU on-demand chuẩn (`L-1216C47A`) cần ≥ 14 vCPU cộng `limits.cpu` của NodePool prd (`envs/prd/svp-cluster.yaml` của `svp-gitops`,
     số ở ADR-0056 §2): nhóm node hệ thống tới `system_node_max_size` 6 node `m7g.large` × 2 vCPU, bastion `t4g.nano` 2 vCPU
-    ([trang loại instance của AWS](https://aws.amazon.com/ec2/instance-types/)); số cần ở `quota_table` của script.
+    ([trang loại instance của AWS](https://aws.amazon.com/ec2/instance-types/)). Elastic IP (`L-0263D0A3`) cần ≥ 3: mỗi NAT gateway của
+    ba AZ một địa chỉ. Số cần ở `quota_table` của script.
 - [ ] **Công cụ.** Trên máy, ngoài các công cụ của stg (điều kiện 3 của [trang chủ buổi stg](session-stg.md#điều-kiện-trước), cả
   `session-manager-plugin` từ 1.2.896, `aws/scripts/preflight.sh plugin`): `gh` đã đăng nhập.
 - [ ] **File cấu hình prd.** `aws/backend-prd.hcl` và `aws/envs/prd/prd.auto.tfvars` như [điều kiện 4, 5 của
@@ -280,12 +288,12 @@ giữa các bước, nằm ở các trang pha (bảng dưới).
 | Diễn tập | [`session-prd-drills.md`](session-prd-drills.md) | 17–19 | `chuẩn ngành` | Backup on-demand, PITR của RDS, object S3 |
 | Gỡ | trang này, [Kết thúc buổi](#kết-thúc-buổi) | 20–31 | `lõi` | Finding bảo mật, destroy gitops và env, sweep, trả cờ |
 
-Các mục tay chen giữa bước và trang chứa chúng: cổng promote trước bước 1 (trang này); email của alarm sau bước 9, tunnel sau bước 9 trước
-bước 11, làm nóng cache sau bước 11 (trang dựng); phát video và CORS của media, phép kiểm edge, phép kiểm nền tảng, migration của
-release, xác thực qua CloudFront, trải zone và chạy thử DLQ, service mesh, bảo vệ của account, data event của trail, phép kiểm nền tảng
-managed, commit status, phép kiểm transcode và mục Đo sau bước 16 (trang kiểm); đọc bản copy sau bước 17 (trang diễn tập); ghi truy vấn
-dữ liệu và finding bảo mật trước bước 20, đọc recovery point sau bước 25, final snapshot sau bước 27, chạy lại truy vấn dữ liệu sau
-bước 31, trả prd về giá trị rẻ sau cùng (trang này).
+Các mục tay chen giữa bước và trang chứa chúng: cổng promote trước bước 1 (trang này); email của alarm sau bước 9, tunnel sau bước 9
+trước bước 11, làm nóng cache và đọc token Grafana sau bước 11 (trang dựng); phát video và CORS của media, phép kiểm edge, phép kiểm nền
+tảng, migration của release, xác thực qua CloudFront, trải zone và chạy thử DLQ, service mesh, bảo vệ của account, data event của trail,
+phép kiểm nền tảng managed, commit status, phép kiểm transcode và mục Đo sau bước 16 (trang kiểm); đọc bản copy sau bước 17 (trang diễn
+tập); ghi truy vấn dữ liệu và finding bảo mật trước bước 20, đọc recovery point sau bước 25, final snapshot sau bước 27, chạy lại truy
+vấn dữ liệu sau bước 31, thu hồi token Grafana rồi trả prd về giá trị rẻ sau cùng (trang này).
 
 ## Cổng promote prd (trước mọi lệnh tốn tiền)
 
@@ -313,7 +321,7 @@ gitops dừng khi khoá vắng, `require_pinned_revision = true`). Làm cổng n
    Script không gọi `aws`; nó đọc hai bản clone `../backend` và `../gitops` (`SVP_BACKEND_DIR`, `SVP_GITOPS_DIR` đổi chỗ),
    `git fetch origin` rồi đọc `origin/main`, không đổi nhánh. Mong, theo thứ tự:
 
-   - `ok    clone … is clean and fetched` hai lần; clone có thay đổi trên file đã theo dõi thì `FAIL … has uncommitted changes`;
+   - `ok    clone … is clean and fetched` hai lần; clone có thay đổi trên file đã theo dõi thì `FAIL  … has uncommitted changes`;
    - `ok    envs/prd/charts.yaml: revision <40 hex>, gitopsRevision <40 hex>`: `revision` là commit của repo code (chart),
      `gitopsRevision` là commit `svp-gitops` (`stg_ref`). `FAIL  gitopsRevision … is '', not a commit: promote-prd has not merged` là
      bước 1–3 chưa xong;
@@ -366,18 +374,29 @@ Theo thứ tự, mỗi bước xong mới sang bước sau:
 
 1. **Destroy root gitops rồi root env** (bước 20–27, tunnel còn mở tới hết bước 22). Root gitops: `5 to destroy` như stg, vì sao ở
    mục [21–22 của buổi stg](session-stg-teardown.md#2122-gỡ-root-gitops).
-   - **Bảo vệ của prd được nhấc trước.** Bước 23 đọc `terraform state list` của `aws/envs/prd` rồi plan với `prd.tfvars` và
-     `teardown.tfvars`, chỉ nhắm (`-target`) DB instance, ALB edge và bucket có trong state. Đọc `prd-env-teardown-plan.txt`: chỉ
-     `to change`, deletion protection của RDS và của ALB `svp-prd-edge` về `false`, `force_destroy` của bucket; cảnh báo "Resource
-     targeting is in effect" của Terraform là đúng ý. Bước 24 apply nó. `tf.sh prd env plan --destroy` dừng với `FAIL the protections
-     of aws/envs/prd are still on` khi chưa có mốc `env-teardown-applied`.
+   - **Bảo vệ của prd được nhấc trước.** Trong root env, bảo vệ chặn destroy chỉ có ba loại, mỗi loại một biến của `prd.tfvars` mà
+     `teardown.tfvars` đổi: `deletion_protection` của DB instance `svp-prd` (`rds_deletion_protection`), `enable_deletion_protection`
+     của ALB `svp-prd-edge` (`edge_alb_deletion_protection`), `force_destroy` của ba bucket versioning của `module.media`: `uploads`,
+     `media` và bucket log truy cập `svp-prd-logs-…` (`media_force_destroy`). `prevent_destroy` chỉ có ở module của root account (bucket
+     state, KMS key, DNSSEC, registry, observability), không ở root env; MSK, ElastiCache, EKS không có bảo vệ xoá. Bước 23 đọc
+     `terraform state list` của `aws/envs/prd` rồi plan với `prd.tfvars` và `teardown.tfvars`, chỉ nhắm (`-target`) tài nguyên
+     `aws_db_instance`, `aws_lb`, `aws_s3_bucket` có trong state (`teardown_types` của `tf.sh`), in
+     `note  the teardown plan targets <địa chỉ> alone: …`. Đọc `prd-env-teardown-plan.txt`: mong
+     `Plan: 0 to add, 5 to change, 0 to destroy`, đúng năm tài nguyên trên, mỗi cái chỉ đổi thuộc tính bảo vệ của nó (hai deletion
+     protection `true -> false`, ba `force_destroy` `false -> true`); cảnh báo "Resource targeting is in effect" của Terraform là đúng
+     ý. Bước 24 apply nó. `tf.sh prd env plan --destroy` dừng với `FAIL  the protections of aws/envs/prd are still on (…)` khi chưa có
+     mốc `env-teardown-applied`.
    - **Backup được dọn sau bước 24.** Apply của bước 24 cũng gắn lại tag `Backup`, nên bước 25 (`restore-drill.sh prd cleanup`, mục
-     [23–27 của trang teardown stg](session-stg-teardown.md)) chạy sau nó: xoá
+     [23–27 của trang teardown stg](session-stg-teardown.md#2327-gỡ-root-env)) chạy sau nó: xoá
      `svp-prd-pitr` nếu còn, gỡ tag, chờ job, xoá recovery point của vault `svp-prd` đã có bản copy, ghi `backup-drained`. Thiếu mốc đó
-     thì `plan --destroy` dừng với `FAIL the backups of prd are not drained`.
+     thì `plan --destroy` dừng với `FAIL  the backups of prd are not drained since …`.
    - **Rồi plan `-destroy`** với cả hai file, không `-target`. Destroy vẫn ghi final snapshot của RDS (`skip_final_snapshot` giữ `false`)
-     và giữ backup tự động. Bước 28, 29 (đóng root account) in `ok no session feature of prd …` như bước 3–5 (cùng điều kiện **Cờ prd ở
-     giá trị production**).
+     và giữ backup tự động. Bước 28, 29 (đóng root account) in `ok    no session feature of prd …` như bước 3–5 (cùng điều kiện **Cờ
+     prd ở giá trị production**).
+   - **Thời gian:** số đo của buổi stg (bảng "Số đo buổi" ở [phụ lục
+     ADR-0084](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/appendix/0084-stg-msk-media-sizing.md#số-đo-buổi)): bước 20
+     ~15 phút, bước 22 47 s (5 tài nguyên), bước 27 ~17 phút (394 tài nguyên). prd gỡ thêm broker thứ ba, standby của RDS, replica của
+     Valkey, ba NAT gateway, và bước 27 chờ RDS ghi final snapshot; chưa có số đo prd, nên hạn là cột Hạn của bảng.
    - **Lệnh terraform tương ứng**, khi cần chạy tay từ `aws/envs/prd` (`teardown.tfvars` chỉ đặt `rds_deletion_protection = false`,
      `media_force_destroy = true` và `edge_alb_deletion_protection = false`; không đổi cỡ, log hay mã hoá): plan rồi apply nhấc bảo vệ,
      rồi `cleanup`, rồi plan `-destroy` và apply cùng hai file, theo [khuôn lệnh plan](../reference/operations.md#đọc-plan-an-toàn). MSK và
@@ -429,27 +448,41 @@ Theo thứ tự, mỗi bước xong mới sang bước sau:
      có bản copy `COMPLETED` trong `svp-prd-copy`, in lệnh cho cái chưa có. Vault `svp-prd` và bản copy giữ; key RDS, key
      `uploads` chỉ bị xoá ở `destroy` sau bước này. Lý do:
      [ADR-0067](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0067-backup-dr.md) §11.
-   - **Bẫy, apply bước 9 đỏ giữa chừng** (vd thiếu quota): vẫn làm bước 23, 24, 25 trước `plan --destroy`, với `--no-cluster` khi chưa có
-     cluster EKS (điều kiện ở [mục 23–27 của trang teardown stg](session-stg-teardown.md)). Plan chỉ nhắm những gì đã được tạo nên không tạo
-     thêm phần còn thiếu và không gặp lại lỗi cũ; state không có DB instance, ALB hay bucket nào thì bước 23 in `skip`, ghi mốc
-     `env-teardown-applied` (không có gì để nhấc) và bước 24 in `skip`; bước 25 in `skip` cho phần chưa tạo.
-2. **Recovery point, final snapshot và backup tự động.** Đọc recovery point của buổi (lệnh đầu: vault `svp-prd` của account không còn
-   recovery point nào sau bước 25, mong `0`; bản copy của buổi còn ở `svp-prd-copy`: lệnh
-   [Đọc bản copy](session-prd-drills.md#đọc-bản-copy) của trang diễn tập, mong cùng ba dòng như lúc đọc sau bước 17). Snapshot
-   `awsbackup:*` của AWS Backup không phải `manual`, không hiện ở lệnh thứ hai. Đọc final snapshot có thật (dán tên và thời điểm: bằng
-   chứng bảo vệ chạy), rồi xoá nó; đọc backup tự động được giữ, rồi xoá từng cái:
+   - **Bẫy, apply bước 9 đỏ giữa chừng** (vd thiếu quota): vẫn làm bước 23, 24, 25 trước `plan --destroy`, với `--no-cluster` khi chưa
+     có cluster EKS (điều kiện ở [mục 23–27 của trang teardown stg](session-stg-teardown.md#2327-gỡ-root-env)). Plan chỉ nhắm những gì
+     đã được tạo nên không tạo thêm phần còn thiếu và không gặp lại lỗi cũ; state không có DB instance, ALB hay bucket nào thì bước 23
+     in `skip`, ghi mốc `env-teardown-applied` (không có gì để nhấc) và bước 24 in `skip`; bước 25 in `skip` cho phần chưa tạo.
+2. **Recovery point, final snapshot và backup tự động.** Final snapshot tên `svp-prd-final-<8 hex>`: `final_snapshot_identifier` của
+   `aws/modules/rds/main.tf` (tên instance, `-final-`, 8 hex của `random_id` sống cùng instance, nên instance dựng lại ở buổi sau không
+   trùng tên snapshot cũ). Backup tự động còn vì `rds_delete_automated_backups = false` của `prd.tfvars` (retention 7 ngày). Đọc trước:
+   recovery point của vault `svp-prd` (bản copy của buổi còn ở `svp-prd-copy`: lệnh [Đọc bản copy](session-prd-drills.md#đọc-bản-copy)
+   của trang diễn tập, mong cùng ba dòng như lúc đọc sau bước 17), final snapshot, backup tự động:
 
    ```sh
    AWS_PROFILE=anhnv-prd aws --no-cli-pager backup list-recovery-points-by-backup-vault --backup-vault-name svp-prd --region ap-southeast-1 \
      --query 'length(RecoveryPoints)' --output text
    AWS_PROFILE=anhnv-prd aws --no-cli-pager rds describe-db-snapshots --db-instance-identifier svp-prd --snapshot-type manual --region ap-southeast-1 \
      --query 'DBSnapshots[].[DBSnapshotIdentifier,SnapshotCreateTime,Status]' --output text
-   AWS_PROFILE=anhnv-prd aws --no-cli-pager rds delete-db-snapshot --db-snapshot-identifier <svp-prd-final-…> --region ap-southeast-1 --query 'DBSnapshot.Status' --output text
    AWS_PROFILE=anhnv-prd aws --no-cli-pager rds describe-db-instance-automated-backups --db-instance-identifier svp-prd --region ap-southeast-1 \
      --query 'DBInstanceAutomatedBackups[].[DBInstanceAutomatedBackupsArn,Status]' --output text
-   AWS_PROFILE=anhnv-prd aws --no-cli-pager rds delete-db-instance-automated-backup --db-instance-automated-backups-arn <arn> --region ap-southeast-1 \
-     --query 'DBInstanceAutomatedBackup.Status' --output text
    ```
+
+   - **Mong đợi:** `0` (bước 25 đã xoá recovery point của vault); một dòng `svp-prd-final-<8 hex> <thời điểm> available` (dán tên và
+     thời điểm: bằng chứng bảo vệ chạy; snapshot `awsbackup:*` của AWS Backup không phải `manual`, không hiện ở đây); một dòng
+     `<ARN> retained` của backup tự động. Không dòng final snapshot nào thì dừng, dán output của destroy bước 27.
+
+   Rồi xoá final snapshot (tên của dòng trên) và từng backup tự động (ARN của dòng trên):
+
+   ```sh
+   AWS_PROFILE=anhnv-prd aws --no-cli-pager rds delete-db-snapshot --db-snapshot-identifier svp-prd-final-<8 hex> --region ap-southeast-1 \
+     --query 'DBSnapshot.Status' --output text
+   AWS_PROFILE=anhnv-prd aws --no-cli-pager rds delete-db-instance-automated-backup --db-instance-automated-backups-arn <ARN> \
+     --region ap-southeast-1 --query 'DBInstanceAutomatedBackup.Status' --output text
+   ```
+
+   - **Kiểm:** lượt `sweep.sh prd` của bước 3 không còn dòng ở mục `RDS snapshots`, `RDS automated backups`.
+   - **Bẫy:** snapshot tự động của instance còn ở mục `RDS automated snapshots` vài phút sau khi xoá backup tự động (RDS xoá chúng theo
+     sau): chờ rồi chạy lại `sweep.sh prd`, không xoá tay.
 
 3. **`aws/scripts/sweep.sh prd`** (profile `anhnv-prd`): chỉ còn dòng `kept`, exit 0.
    - **Còn lại đúng:** `Stack=baseline` (bucket state, KMS key state, zone `aws.<domain>` cùng `CAA` và bản ghi `NS` uỷ quyền
@@ -458,8 +491,15 @@ Theo thứ tự, mỗi bước xong mới sang bước sau:
      tham số SSM `/svp/prd/grafana-workspace-id` của nó (cờ `managed_grafana` là `always` theo điều kiện **Cờ prd ở giá trị production**;
      đổi cờ về giá trị rẻ sau buổi xoá chúng), key của chúng; vault `svp-prd`, role `svp-prd-backup` và key của vault);
      `Stack=security-baseline` (CMK EBS cũ, giữ tới PR gỡ); và `pending deletion` (KMS key của root env: RDS, MSK, alarm, Secrets
-     của EKS; 7 ngày).
+     của EKS, bucket `uploads`; 7 ngày).
      Không endpoint interface, không rule groups namespace của AMP.
+   - **DNSSEC sống qua buổi:** zone `aws.<domain>` ký DNSSEC thuộc root `aws/accounts/prd`, không thuộc buổi; sweep in nó là
+     `kept  hosted zone aws.<domain> (…)`, `kept  KMS key … (Stack=baseline)` của key ký ở `us-east-1`,
+     `kept  alarm svp-prd-dnssec-internal-failure`, `kept  alarm svp-prd-dnssec-ksk-action-needed`,
+     `kept  log group /aws/route53/aws.<domain>`, `kept  SNS topic …:svp-prd-dns-alarms`. Không đụng DNSSEC trong buổi: tắt ký hay xoá
+     key khi `DS` còn ở DNS cha làm resolver kiểm DNSSEC trả `SERVFAIL` cho mọi tên dưới zone, cả `stg.aws.<domain>`. Thứ tự gỡ DNSSEC
+     (gỡ `DS` ở DNS cha, chờ TTL, tắt ký, rồi key) chỉ ở [`lab-teardown.md`, `aws/accounts/<env>`](lab-teardown.md#awsaccountsenv), khi
+     lab kết thúc.
    - **Không được còn:** dòng MSK, ElastiCache, `AmazonMSK_*`, log group `/aws/msk/svp-prd` (phép kiểm (f) của ADR-0053); instance, launch
      template, instance profile, hàng đợi SQS hay rule EventBridge nào của Karpenter; queue MediaConvert `svp-prd`, role
      `svp-prd-mediaconvert`, hàng đợi `svp-prd-transcode-events*`, rule `svp-prd-mediaconvert-job-state` (phép kiểm gỡ của ADR-0066);
@@ -473,12 +513,21 @@ Theo thứ tự, mỗi bước xong mới sang bước sau:
 
 4. **`aws/scripts/sweep.sh mgmt`** (profile `anhnv-sso`): chỉ `Stack=bootstrap|org|security-baseline|security` (bucket state, trail,
    baseline bảo mật, detector GuardDuty của management), không hosted zone, exit 0.
-5. **Trả prd về giá trị rẻ** (khi bước 3, 4 cùng exit 0): một PR ghi lại khoá `prd` của `aws/paid-features.json` như trước buổi
-   (`managed_grafana`, `inspector_ecr`, `security_hub`, `config_recording` đều `off`), `infra-ok` xanh, merge; rồi áp theo hướng
-   tắt: `aws/security`, `aws/baseline`, `aws/accounts/prd` (theo [Thứ tự apply cờ](paid-features.md#thứ-tự-apply-cờ), plan lần hai
-   `No changes.` ở cả ba). Rồi `aws/scripts/sweep.sh prd` lần nữa: exit 0, không còn workspace AMG `svp-prd` hay tham số
-   `/svp/prd/grafana-workspace-id` (với `off` chúng là sót). Quên bước này thì prd giữ giá trị production cả tháng: AMG,
-   Inspector, Security Hub, Config tính tiền giữa các buổi
+5. **Trả prd về giá trị rẻ** (khi bước 3, 4 cùng exit 0). Trước PR, thu hồi token Grafana Operator mà bước 11 tạo: nó ở workspace
+   AMG `svp-prd`, không ở root env, nên sống qua destroy tới hạn 24 giờ (script đọc id rồi xoá từng token, kiểm account trước mỗi lần
+   xoá, đọc lại sau):
+
+   ```sh
+   aws/scripts/grafana-tokens.sh prd revoke
+   ```
+
+   Mong `ok    token <id> deleted` mỗi token rồi dòng cuối `ok    no token of svp-grafana-operator left in prd`; dán lại. Còn token thì
+   `FAIL  tokens of svp-grafana-operator left after the deletes: …`: chạy lại lệnh. Rồi một PR ghi lại khoá `prd` của
+   `aws/paid-features.json` như trước buổi (`managed_grafana`, `inspector_ecr`, `security_hub`, `config_recording` đều `off`),
+   `infra-ok` xanh, merge; rồi áp theo hướng tắt: `aws/security`, `aws/baseline`, `aws/accounts/prd` (theo [Thứ tự apply
+   cờ](paid-features.md#thứ-tự-apply-cờ), plan lần hai `No changes.` ở cả ba). Rồi `aws/scripts/sweep.sh prd` lần nữa: exit 0, không còn
+   workspace AMG `svp-prd` hay tham số `/svp/prd/grafana-workspace-id` (với `off` chúng là sót). Quên bước này thì prd giữ giá trị
+   production cả tháng: AMG, Inspector, Security Hub, Config tính tiền giữa các buổi
    ([ADR-0078](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0078-paid-features-lean-defaults.md) §8).
 
 Một lượt `sweep.sh prd` chạy trước bước 2 được phép exit khác 0 (final snapshot, backup tự động còn đó) và chỉ để xem.

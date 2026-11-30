@@ -390,7 +390,9 @@ Ba file không chạy riêng: [`lib.sh`](#libsh-profilessh-teststestlibsh) (hàm
 
 - **Làm gì, vì sao:** liệt kê (`list`) hay thu hồi hết (`revoke`) token của service account `svp-grafana-operator` trong workspace AMG
   của env, cho token bị lộ hay token còn lại sau buổi. `bootstrap.sh secrets` thay chúng mỗi buổi.
-- **Khi nào:** khi cần; [`platform-setup.md`](../runbooks/platform-setup.md).
+- **Khi nào:** khi cần; [`platform-setup.md`](../runbooks/platform-setup.md). Buổi prd (cờ `managed_grafana` `always`): `list` sau
+  bước 11 ([`session-prd-deploy.md`](../runbooks/session-prd-deploy.md#bước-11-secret-và-làm-nóng-cache)), `revoke` trước PR trả cờ
+  ([`session-prd.md`](../runbooks/session-prd.md#gỡ-quét-sót-trả-cờ), bước 5).
 - **Lệnh:** `aws/scripts/grafana-tokens.sh [--print] stg|prd list|revoke`.
 - **Trong AWS:** `list` chỉ đọc (ID, hạn); `revoke` xoá token, kiểm lại account ngay trước mỗi lần xoá. Output `grafana_url` null (cờ
   `managed_grafana` là `off`, hay `session` ngoài buổi) nghĩa là không có workspace, cũng không có token.

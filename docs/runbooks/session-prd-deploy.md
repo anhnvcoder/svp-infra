@@ -37,7 +37,7 @@ Loại: `lõi`. `check-account.sh prd` phải in account `svp-prd`; account khá
 aws/scripts/check-account.sh prd
 ```
 
-- **Mong đợi:** dòng `ok account …` (account, ARN) với account `svp-prd`.
+- **Mong đợi:** dòng `ok    account <12 số> of prd, arn:…` với account `svp-prd`.
 
 ## Bước 2: kiểm DNS
 
@@ -63,7 +63,8 @@ aws/scripts/tf.sh prd account plan --open
 aws/scripts/tf.sh prd account apply
 ```
 
-- **Mong đợi:** cả ba in `ok no session feature of prd in aws/paid-features.json: …` và không chạy gì. prd vắng khỏi file nên mọi
+- **Mong đợi:** cả ba in `ok    no session feature of prd in aws/paid-features.json: root account has nothing to open or close`
+  và không chạy gì. prd vắng khỏi file nên mọi
   cờ của nó là `always`, không cờ nào `session`; AMG `svp-prd` và tham số SSM của nó có từ lần áp `aws/accounts/prd` của bước [Đổi
   cờ prd trước buổi](session-prd.md#đổi-cờ-prd-trước-buổi) (mục [Cờ chi phí của buổi](session-stg.md#cờ-chi-phí-của-buổi) của buổi
   stg).
@@ -82,18 +83,26 @@ aws/scripts/media-signing-key.sh prd new a
 aws/scripts/tf.sh prd env plan
 ```
 
-- **Mong đợi:** `init` in dòng cuối; `new a` in `ok slot a: …` cùng mọi dòng `warn`/`note` (khoá ký URL premium của buổi như stg,
+- **Mong đợi:** `init` in dòng cuối; `new a` in `ok    slot a: …` cùng mọi dòng `warn`/`note` (khoá ký URL premium của buổi như stg,
   [`media-signing-keys.md`](media-signing-keys.md#lần-đầu-của-một-env)); `plan` in `Plan: N to add, 0 to change, 0 to destroy` và đường
   dẫn file text của plan.
-- **Kiểm:** đọc file text `prd-env-plan.txt`: chỉ `to add`, có ba web ACL và `module.edge` như stg, với:
+- **Kiểm:** đọc file text `prd-env-plan.txt`: chỉ `to add`, có ba web ACL và `module.edge` như stg, với giá trị của `prd.tfvars`:
   - ALB `svp-prd-edge` `enable_deletion_protection = true`;
   - distribution `svp-prd-media` không gói flat-rate (không `aws_pricingplanmanager_subscription`), response headers policy
     `svp-prd-media`, delivery log, behavior mặc định tin key group `svp-prd-media` (`media/*`, `preview/*` công khai), public key
     `svp-prd-media-a-<8 hex>`;
-  - bastion SSM, ba NAT gateway, RDS `multi_az = true`;
-  - cluster MSK ba broker `kafka.m7g.large` (configuration RF 3, min ISR 2) cùng log group `/aws/msk/svp-prd`;
-  - replication group ElastiCache hai node `cache.m7g.large` (`automatic_failover_enabled`, `multi_az_enabled` `true`);
-  - cùng Karpenter, bastion, KMS key, SNS và alarm như stg, tên `svp-prd-*`.
+  - ba AZ: ba `aws_nat_gateway` của `module.network` (`single_nat_gateway = false`, mỗi AZ một); nhóm node `system` của
+    `module.eks` với `capacity_type = "ON_DEMAND"`, `instance_types = ["m7g.large"]`, `min_size`, `desired_size` `3`, `max_size`
+    `6`; endpoint interface có `subnet_ids` `(known after apply)`, nên ENI ở ba AZ chỉ kiểm sau apply, ở
+    [Nền tảng managed (b) ở prd](session-prd-checks.md#nền-tảng-managed-a-b-c-ở-prd);
+  - RDS `svp-prd`: `instance_class = "db.m7g.large"`, `multi_az = true`, `deletion_protection = true`, `skip_final_snapshot = false`,
+    `delete_automated_backups = false`, `backup_retention_period = 7`;
+  - cluster MSK `number_of_broker_nodes = 3`, `instance_type = "kafka.m7g.large"`; `server_properties` của
+    `aws_msk_configuration` có `default.replication.factor=3`, `min.insync.replicas=2`; log group `/aws/msk/svp-prd`;
+  - replication group ElastiCache `svp-prd`: `node_type = "cache.m7g.large"`, `num_cache_clusters = 2`, `automatic_failover_enabled`,
+    `multi_az_enabled` `true`;
+  - bucket `uploads`, `media` và bucket log truy cập `svp-prd-logs-…` của `module.media`: `force_destroy = false`;
+  - cùng Karpenter, bastion SSM, KMS key, SNS và alarm như stg, tên `svp-prd-*`.
 
 ## Bước 9: apply root env
 
@@ -104,7 +113,10 @@ aws/scripts/tf.sh prd env apply
 ```
 
 - **Mong đợi:** ~65–70 phút. Dán dòng `Apply complete! …`, hai dòng `mark` và hai dòng `Creation complete after …` của cluster MSK,
-  replication group ElastiCache.
+  replication group ElastiCache. Số đo của buổi stg (bảng "Số đo buổi" ở [phụ lục
+  ADR-0084](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/appendix/0084-stg-msk-media-sizing.md#số-đo-buổi)): MSK 2 ×
+  `kafka.m7g.large` dựng 24m54s. prd dựng thêm ở cùng apply: broker thứ ba, standby của RDS Multi-AZ, replica của Valkey, ba NAT
+  gateway; chưa có số đo prd, nên hạn là cột Hạn của bảng.
 - **Việc tay:** sau apply, xác nhận email của topic `svp-prd-alarms` theo mục
   [Alarm tới email](session-stg-check-security.md#alarm-tới-email) của buổi stg (`AWS_PROFILE=anhnv-prd`, `$SVP_AWS_PRD_ACCOUNT_ID`).
 - **Bẫy:** `apply` đỏ giữa chừng và lỗi apply đã biết (account chưa xác minh, delivery destination chưa có, ElastiCache không nhận
@@ -123,7 +135,7 @@ Loại: `lõi`. Ghi khoá ký của ô `a` vào entry `svp/prd/media-signing`:
 aws/scripts/media-signing-key.sh prd activate a
 ```
 
-- **Mong đợi:** dòng `ok entry …` (không có khoá). Xoay khoá, khoá bị lộ: [`media-signing-keys.md`](media-signing-keys.md#xoay-khoá-ký).
+- **Mong đợi:** dòng `ok    entry …` (không có khoá). Xoay khoá, khoá bị lộ: [`media-signing-keys.md`](media-signing-keys.md#xoay-khoá-ký).
 
 ## Tunnel tới API (sau bước 9, trước bước 11)
 
@@ -142,9 +154,9 @@ eval "$(AWS_PROFILE=anhnv-prd terraform -chdir=aws/envs/prd output -raw api_tunn
   API qua cùng tunnel (`api_server_url = "https://127.0.0.1:6443"` của `aws/gitops/prd/prd.tfvars`, TLS server name tính từ
   `cluster_endpoint` của state root env). Vì sao tunnel và cổng mỗi env:
   [09. Env và mạng](../handbook/09-envs-network.md#kịch-bản-thực-tế).
-- **Bẫy:** `FAIL no tunnel …` của một script là tunnel chưa mở hay đã rớt: mở lại rồi chạy lại đúng bước đó. Tunnel rớt giữa bước,
-  bản plugin tối thiểu, port-forward đi chung tunnel: như các **Bẫy** của mục stg đó (`bootstrap.sh prd wait` tự hỏi lại khi tunnel có
-  lại).
+- **Bẫy:** `FAIL  no tunnel on 127.0.0.1:6443 …` của một script là tunnel chưa mở hay đã rớt: mở lại rồi chạy lại đúng bước đó.
+  Tunnel rớt giữa bước, bản plugin tối thiểu, port-forward đi chung tunnel: như các **Bẫy** của mục stg đó (`bootstrap.sh prd wait` tự
+  hỏi lại khi tunnel có lại).
 
 ## Bước 11: secret và làm nóng cache
 
@@ -154,7 +166,19 @@ Loại: `lõi`.
 aws/scripts/bootstrap.sh prd secrets
 ```
 
-- **Mong đợi:** mọi dòng `ok`/`FAIL`; gồm token Grafana Operator (entry `svp/prd/grafana-operator`). Dán lại hết.
+- **Mong đợi:** mọi dòng `ok`/`FAIL`; gồm
+  `ok    a token of svp-grafana-operator valid 24 h in entry svp/prd/grafana-operator (not shown)` (cờ `managed_grafana` của prd là
+  `always` trong buổi). Dán lại hết.
+- **Kiểm:** token vừa tạo là token duy nhất của service account trong workspace AMG `svp-prd` (script chỉ đọc id và hạn, không đọc
+  khoá):
+
+  ```sh
+  aws/scripts/grafana-tokens.sh prd list
+  ```
+
+  Mong `ok    svp-grafana-operator of prd: 1 token(s)` và một dòng `note  token <id> expires <hạn>`, hạn 24 giờ sau bước 11;
+  dán lại. Token này sống qua destroy (nó ở workspace, không ở root env): bước 5 của [Gỡ, quét sót, trả
+  cờ](session-prd.md#gỡ-quét-sót-trả-cờ) thu hồi nó.
 - **Việc tay:** chat Telegram lấy từ `SVP_ALERT_TELEGRAM_CHAT_ID` của `.env` repo code (giá trị trần hay trong một cặp nháy kép hoặc nháy
   đơn, như `make eks-secrets` đọc).
 - **Làm nóng cache** giữa bước 11 và 12, như mục
@@ -177,10 +201,10 @@ aws/scripts/tf.sh prd gitops plan
 aws/scripts/tf.sh prd gitops apply
 ```
 
-- **Mong đợi:** `init` in dòng cuối; `plan` in dòng `ok chart svp-cluster at <sha> …` và dòng `Plan: …`; `apply` in `Apply complete! …`
+- **Mong đợi:** `init` in dòng cuối; `plan` in dòng `ok    chart svp-cluster at <sha> …` và dòng `Plan: …`; `apply` in `Apply complete! …`
   cùng output `bootstrap_revision`.
 - **Kiểm:** hai commit phải khớp hai khoá đã kiểm ở bước 4 của [Cổng promote prd](session-prd.md#cổng-promote-prd-trước-mọi-lệnh-tốn-tiền):
-  `<sha>` của dòng `ok chart svp-cluster at <sha>` (bước 13) là `revision` (commit repo code của chart), output `bootstrap_revision`
+  `<sha>` của dòng `ok    chart svp-cluster at <sha>` (bước 13) là `revision` (commit repo code của chart), output `bootstrap_revision`
   (bước 14) là `gitopsRevision` (commit `svp-gitops`).
 - **Bẫy:** plan của root gitops dừng khi khoá `gitopsRevision` vắng (`require_pinned_revision = true`): cổng promote chưa xong.
 
@@ -256,7 +280,7 @@ Gỡ toàn bộ nằm ở trang chủ buổi prd: [Kết thúc buổi](session-p
 
 ## Khi một bước đỏ
 
-- **`FAIL no tunnel …`:** mở lại tunnel ([Tunnel tới API](#tunnel-tới-api-sau-bước-9-trước-bước-11)), chạy lại đúng bước đó.
+- **`FAIL  no tunnel …`:** mở lại tunnel ([Tunnel tới API](#tunnel-tới-api-sau-bước-9-trước-bước-11)), chạy lại đúng bước đó.
 - **Plan gitops dừng vì thiếu `gitopsRevision`:** cổng promote chưa merge; không dựng tiếp.
 - **Apply bước 9 đỏ:** xem bẫy của [bước 9](#bước-9-apply-root-env).
 - **`Error acquiring the state lock`** kèm Lock ID sau một lệnh `terraform` trần bị ngắt (mục [Chạy tay một
