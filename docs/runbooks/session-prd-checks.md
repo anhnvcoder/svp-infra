@@ -21,9 +21,11 @@ tài nguyên). **Người học chạy mọi lệnh ở đây**; AI đọc outpu
   `Healthy`.
 - [ ] **Tunnel tới API mở** ([Tunnel tới API](session-prd-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11)), giữ tới hết bước 22.
 - [ ] **Terminal của buổi** theo [Mở terminal](session-prd.md#mở-terminal): `SVP_SESSION_DIR`, biến account.
-- [ ] **Hàm và biến dùng chung** của các phép kiểm nền tảng managed và Đo (`E`, `amp_get`, `promql`…): định nghĩa ở mục
-  [Phép kiểm nền tảng managed](session-stg-check-managed.md#phép-kiểm-nền-tảng-managed) của buổi stg; chạy khối đó với `E=prd`
-  trước các mục dùng nó.
+- [ ] **Hàm và biến dùng chung** của các phép kiểm nền tảng managed và Đo (`E`, `ws`, `amp`, `amp_get`, `promql`, `insights`):
+  định nghĩa một lần ở mục [Hàm dùng chung của phép đo](session-stg.md#hàm-dùng-chung-của-phép-đo) của trang chủ buổi stg (shell của
+  runbook, không ở `lib.sh`); chạy khối đó với `E=prd` sau bước 15, tunnel mở (mở lại terminal thì chạy lại). Mọi truy vấn AMP của
+  trang này đi qua `amp_get` (ký SigV4); không tự ghép chuỗi query có khoảng trắng hay `/` vào URL: AMP trả `403` (mục
+  [Uptime](session-stg-check-edge-media.md#uptime-probe-và-cảnh-báo) của buổi stg).
 
 ## Mở terminal
 
@@ -40,11 +42,13 @@ tương ứng, một dòng kết luận vào mục "Xác nhận".
 aws/scripts/measure.sh prd
 ```
 
-- **Mong đợi:** dòng `ok smoke passed …`.
+- **Mong đợi:** dòng `ok    smoke passed through https://api.…`. Smoke của buổi stg đo 52 s (bảng "Số đo buổi" ở [phụ lục
+  ADR-0084](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/appendix/0084-stg-msk-media-sizing.md#số-đo-buổi)); prd chạy
+  cùng luồng smoke, chưa có số đo prd.
 
 ### Smoke, phát video và alarm
 
-Loại: `lõi`. Smoke là bước 16 (dòng `ok smoke passed …`). Sau smoke: mục [Phát video và CORS của
+Loại: `lõi`. Smoke là bước 16 (dòng `ok    smoke passed …`). Sau smoke: mục [Phát video và CORS của
 media](session-stg-check-edge-media.md#phát-video-và-cors-của-media) của buổi stg với `AWS_PROFILE=anhnv-prd` (playlist là của
 video smoke vừa tải lên; mong `access-control-allow-origin: https://<domain>` của policy `svp-prd-media`, không `*`), và phép (f)
 của mục [Alarm tới email](session-stg-check-security.md#alarm-tới-email) là mục **Đo 6** dưới.
@@ -64,7 +68,7 @@ managed](session-stg-check-managed.md#kafka-và-valkey-managed), với `anhnv-pr
 `kafka.m7g.large`, `3` broker; replication group `2` node); phép kiểm (a)–(e) của mục [Nền tảng EKS và TLS
 Postgres](session-stg-check-platform.md#nền-tảng-eks-và-tls-postgres) với `anhnv-prd`, `--context svp-prd`, `svp-prd` (mong ba
 node `nodegroup=system` ở ba zone, node Karpenter `capacity-type=on-demand`, pod Kyverno trên ba zone, `db.m7g.large`, trần
-storage của `prd.tfvars`); và plan lần hai sau apply, phải cho `No changes` (`ok plan text in …: No changes.`; mục [Plan lần hai của root
+storage của `prd.tfvars`); và plan lần hai sau apply, phải cho `No changes` (`ok    plan text in …: No changes.`; mục [Plan lần hai của root
 env](session-stg-check-edge-media.md#plan-lần-hai-của-root-env) với `prd`):
 
 ```sh
@@ -129,7 +133,7 @@ Loại: `chuẩn ngành`, không cần đổi cờ; khi commit `gitopsRevision` 
 ADR không có số thời gian.
 
 Mục [Trải zone và chạy thử DLQ](session-stg-check-platform.md#trải-zone-và-chạy-thử-dlq) của buổi stg với `anhnv-prd`,
-`--context svp-prd`; điều kiện đọc ở commit `gitopsRevision` (dòng `ok envs/prd/charts.yaml: …` của cổng promote) thay
+`--context svp-prd`; điều kiện đọc ở commit `gitopsRevision` (dòng `ok    envs/prd/charts.yaml: …` của cổng promote) thay
 cho `origin/main`. prd trải pod trên ba AZ: mong release nhiều pod (`gateway`, `web`, `user-service`, `video-service`,
 `engagement-service`, `feed-service`…) ở `min(số pod, 3)` zone, `spread=DoNotSchedule/3`. DLQ của prd có record: chỉ
 chạy thử ở đây, phát lại thật theo `kafka-dlq-records.md` khi người trực quyết.
@@ -194,10 +198,10 @@ AWS_PROFILE=anhnv-sso aws --no-cli-pager cloudtrail get-event-selectors --trail-
 
 ## Phép kiểm nền tảng managed
 
-Sau smoke, mục [Phép kiểm nền tảng managed](session-stg-check-managed.md#phép-kiểm-nền-tảng-managed) của buổi stg với `E=prd` ở
-khối dùng chung, `AWS_PROFILE=anhnv-prd`, `--context svp-prd`, `svp-prd`, `$SVP_AWS_PRD_ACCOUNT_ID`, `aws/accounts/prd`, log group
-`/svp/prd/otel`, cluster `svp-prd` trong truy vấn. Khối dùng chung là `lõi` (luật cảnh báo cần nó); mỗi phép một mục con có dòng
-`Loại:`. Dán output của từng phép như mục của stg.
+Sau smoke, mục [Phép kiểm nền tảng managed](session-stg-check-managed.md#phép-kiểm-nền-tảng-managed) của buổi stg với `E=prd` ở khối
+[dùng chung](session-stg.md#hàm-dùng-chung-của-phép-đo), `AWS_PROFILE=anhnv-prd`, `--context svp-prd`, `svp-prd`,
+`$SVP_AWS_PRD_ACCOUNT_ID`, `aws/accounts/prd`, log group `/svp/prd/otel`, cluster `svp-prd` trong truy vấn. Khối dùng chung là `lõi`
+(luật cảnh báo cần nó); mỗi phép một mục con có dòng `Loại:`. Dán output của từng phép như mục của stg.
 
 ### Nền tảng managed (a), (b), (c) ở prd
 
@@ -510,7 +514,7 @@ và pod thử của mesh); user thử của xác thực qua CloudFront nằm tro
 
 ## Khi một bước đỏ
 
-- **`FAIL no tunnel …`:** tunnel chưa mở hay đã rớt; mở lại ([Tunnel tới
+- **`FAIL  no tunnel …`:** tunnel chưa mở hay đã rớt; mở lại ([Tunnel tới
 API](session-prd-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11))
   rồi chạy lại đúng bước đó.
 - **Smoke đỏ:** dán output; chưa chạy các phép `chuẩn ngành` khi smoke chưa đạt.

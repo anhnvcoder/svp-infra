@@ -414,8 +414,9 @@ Docker Hub. Một PAT hay token lộ: thu hồi nó trên GitHub, Docker Hub tr�
 
 Token AMG lộ giữa buổi: chạy lại `aws/scripts/bootstrap.sh <env> secrets` (xoá mọi token cũ, ghi token mới). Ngoài buổi, xoá token còn lại
 (env có `managed_grafana` `session` thì ngoài buổi không có workspace, cũng không token nào; env có `off`, stg và prd với file của repo,
-không bao giờ có). Terminal có các biến của [Mở terminal](#mở-terminal) (`grafana-tokens.sh` đối chiếu account của profile với biến
-account của env). Ví dụ là stg; với prd thay như bước (5). Đọc trước:
+không bao giờ có; buổi prd chạy với `always`, nên token của nó thu hồi ở bước 5 của [Gỡ, quét sót, trả
+cờ](session-prd.md#gỡ-quét-sót-trả-cờ)). Terminal có các biến của [Mở terminal](#mở-terminal) (`grafana-tokens.sh` đối chiếu account
+của profile với biến account của env). Ví dụ là stg; với prd thay như bước (5). Đọc trước:
 
 ```sh
 aws/scripts/grafana-tokens.sh stg list

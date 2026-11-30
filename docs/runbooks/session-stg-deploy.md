@@ -18,8 +18,8 @@ lại. Mỗi bước dán lại phần ghi ở cột "Dán lại cho AI" của b
 
 ## Điều kiện trước
 
-- [ ] **Mười một điều kiện** của [Điều kiện trước](session-stg.md#điều-kiện-trước) ở trang chủ đã đủ (baseline stg, DNS uỷ quyền, code đã
-  merge, file backend và `stg.auto.tfvars`, nền bảo mật, edge, nền tảng managed, backup).
+- [ ] **Mười hai điều kiện** của [Điều kiện trước](session-stg.md#điều-kiện-trước) ở trang chủ đã đủ (baseline stg, DNS uỷ quyền, code đã
+  merge, file backend và `stg.auto.tfvars`, nền bảo mật, edge, nền tảng managed, backup, gộp key KMS).
 - [ ] **Cờ của buổi** đã đọc: [Cờ chi phí của buổi](session-stg.md#cờ-chi-phí-của-buổi) (đổi cờ chỉ giữa hai buổi).
 
 ## Mở terminal

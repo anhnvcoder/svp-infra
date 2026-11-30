@@ -63,11 +63,12 @@ khác nhau, nên chương trình chạy được trên máy vẫn có thể đ�
 `plan-comment`, job `infracost` của `cost.yml`), nên một nguồn version, một lần Renovate cập nhật; script buổi chạy trên Mac dùng jq
 của máy, không đổi.
 
-Các target tự kiểm chạy trên máy chủ, không container: `session-test` chỉ cần bash, git và jq (jq của máy; trên CI là bản của
-`JQ_IMAGE`), `test-guard` chạy với `docker` giả, `github-app-test` dùng python3, `ci-plan-test` chạy với `docker` (vai terraform),
-`curl`, `gh` giả còn jq của script chạy thật trong `JQ_IMAGE`, `infracost-test` chạy với `docker` giả, `inventory-test` chạy với
-`docker` giả. Image chạy qua `env -u DOCKER_DEFAULT_PLATFORM docker run` (shell của máy đặt `linux/amd64` cho dự án khác), container
-chạy dưới uid của người gọi.
+Các target tự kiểm chạy trên máy chủ, không container: `session-test` chỉ cần bash, git và jq (jq của máy; trên CI là
+bản của `JQ_IMAGE`), `test-guard` chạy với `docker` giả, `github-app-test` dùng python3, `ci-plan-test` chạy với
+`docker` (vai terraform), `openssl` (khoá RSA dùng một lần của plan dựng), `curl`, `gh` giả còn jq của script chạy thật
+trong `JQ_IMAGE`, `infracost-test` chạy với `docker` giả, `inventory-test` chạy với `docker` giả. Image chạy qua
+`env -u DOCKER_DEFAULT_PLATFORM docker run` (shell của máy đặt `linux/amd64` cho dự án khác), container chạy dưới uid
+của người gọi.
 
 Không target nào gọi `apply`, `destroy`, `import`, `output` hay `aws`. Chỉ `ci-plan`, target của job CI, đọc account: `state pull` và
 `plan` chỉ đọc; ngoài nó không target nào gọi `state`, và `plan` duy nhất là các `run` của `make test` và của `make inventory`,

@@ -115,7 +115,7 @@ là `<tên>-test.sh` trong `aws/scripts/tests/` (`make session-test`). Target `m
 | `aws/scripts/verify.sh` | Kiểm chỉ đọc sau apply: `org`, `backup`, `subscriptions`, `dnssec`, `cost` | [`org-security-setup.md`](org-security-setup.md), [`backup-setup.md`](backup-setup.md), [`edge-setup.md`](edge-setup.md) |
 | `aws/scripts/preflight.sh` | Đọc trước và trong buổi: `quotas`, `freetier`, `eks-upgrade`, `findings`, `promote` | [`session-stg.md`](session-stg.md), [`session-prd.md`](session-prd.md), [`eks-upgrade.md`](eks-upgrade.md), [`platform-setup.md`](platform-setup.md) |
 | `aws/scripts/cache-secrets.sh` | Ghi credential của pull-through cache (GHCR, Docker Hub) vào Secrets Manager | [`platform-setup.md`](platform-setup.md) |
-| `aws/scripts/grafana-tokens.sh` | Liệt kê, thu hồi token của service account Grafana | [`platform-setup.md`](platform-setup.md) |
+| `aws/scripts/grafana-tokens.sh` | Liệt kê, thu hồi token của service account Grafana | [`platform-setup.md`](platform-setup.md), [`session-prd-deploy.md`](session-prd-deploy.md), [`session-prd.md`](session-prd.md) |
 | `make github-app`, `make github-app-key` | Tạo GitHub App từ manifest; đặt khoá App vào nơi dùng | [`github-setup.md`](github-setup.md) |
 | `make github-check` | Đọc lại mọi cài đặt GitHub ngoài Terraform | [`github-setup.md`](github-setup.md), [`platform-setup.md`](platform-setup.md) |
 | `make github-settings` | Ghi ba cài đặt không có resource Terraform: duyệt PR từ fork, báo lỗ hổng riêng, CodeQL | [`github-setup.md`](github-setup.md) |

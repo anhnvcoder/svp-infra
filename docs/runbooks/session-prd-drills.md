@@ -40,8 +40,9 @@ aws/scripts/restore-drill.sh prd s3
   bản khôi phục không), nên giờ của nó là khoản lớn nhất của phần backup mỗi buổi. Cùng mục tiêu RTO/RPO, cùng cách đọc dòng `FAIL`.
 - **Việc tay:** lệnh xem log quanh T_r, khôi phục object bằng delete marker khi restore job lỗi: như stg với `anhnv-prd`,
   `--context svp-prd`, bucket `svp-prd-media-<account prd>-ap-southeast-1`.
-- **Mong đợi:** mọi dòng `ok`/`FAIL`, dòng `PASS backup …` (bước 17), `PASS rds …` hay `FAIL rds …` (bước 18), `PASS s3 …` hay
-  `FAIL s3 …` (bước 19). Dán bảng `restore-drill.tsv` (lệnh `column` của mục stg); số đo vào phụ lục ADR-0067 cùng số của stg.
+- **Mong đợi:** mọi dòng `ok`/`FAIL`, dòng `PASS  backup: RTO …` (bước 17), `PASS  rds: RTO …` hay `FAIL  rds: RTO …` (bước 18),
+  `PASS  s3: RTO …` hay `FAIL  s3: RTO …` (bước 19). Dán bảng `restore-drill.tsv` (lệnh `column` của mục stg); số đo vào phụ lục
+  ADR-0067 cùng số của stg.
 
 ### Đọc bản copy
 
@@ -62,8 +63,8 @@ Diễn tập xoá `svp-prd-pitr` cuối bước 18 (`drop_pitr` của `restore-d
 
 ## Khi một bước đỏ
 
-- **`FAIL rds …` hay `FAIL s3 …`:** dán dòng `FAIL` cùng bảng `restore-drill.tsv`; cách đọc như
+- **`FAIL  rds: …` hay `FAIL  s3: …`:** dán dòng `FAIL` cùng bảng `restore-drill.tsv`; cách đọc như
   [stg](session-stg-drills.md#khi-một-bước-đỏ).
-- **`FAIL no recovery point in svp-prd-copy …` khi đọc bản copy:** bước 17 chưa chạy hay chưa xong; dòng này đúng như mong đợi khi
+- **`FAIL  no recovery point in svp-prd-copy …` khi đọc bản copy:** bước 17 chưa chạy hay chưa xong; dòng này đúng như mong đợi khi
   không chạy bước 17.
 - **Hết hạn (60, 75, 30 phút):** bỏ phần còn lại, sang [Kết thúc buổi](session-prd.md#kết-thúc-buổi).
