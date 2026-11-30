@@ -1,6 +1,6 @@
 # 15. Chi phí
 
-← [14. CI](14-ci.md) · [Mục lục](README.md)
+← [14. CI](14-ci.md) · [Mục lục](README.md) · [16. Buổi stg](16-stg-session.md) →
 
 ## Tổng quan
 

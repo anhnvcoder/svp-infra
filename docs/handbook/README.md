@@ -14,11 +14,12 @@ bước làm ở [runbook](../runbooks/README.md), tra cứu ở `docs/reference
 - **Khi chạy lại sau nhiều tháng:** chương tự đủ nghĩa, không giả định nhớ buổi nào. Cột Runbook ở bảng dưới trỏ checklist làm được từ đầu
   tới cuối; chương chỉ trả lời "vì sao bước này tồn tại".
 
-Mỗi chương mở bằng dòng điều hướng `← chương trước · Mục lục · chương sau →`, nên đọc nối được từ 00 tới 15 mà không quay lại trang này.
+Mỗi chương mở bằng dòng điều hướng `← chương trước · Mục lục · chương sau →`, nên đọc nối được từ 00 tới 16 mà không quay lại trang này.
 
 ## Chương
 
-Thứ tự đọc là thứ tự áp: bootstrap → github → org → log-archive → security → baseline → backup → accounts → envs → gitops → CI → chi phí.
+Thứ tự đọc là thứ tự áp: bootstrap → github → org → log-archive → security → baseline → backup → accounts → envs → gitops → CI → chi phí,
+rồi một buổi stg đi qua mọi phần đó từ dựng tới gỡ.
 Cột Domain SAP theo năm domain của đề: 1 kiến trúc cho cloud, 2 bảo mật, tuân thủ, quản trị, 3 tối ưu chi phí, 4 phục hồi, di chuyển,
 liên tục, 5 vận hành và tự động hoá.
 
@@ -40,6 +41,7 @@ liên tục, 5 vận hành và tự động hoá.
 | [13. GitOps](13-gitops.md) | [`aws/gitops/<env>`](../../aws/gitops/README.md) | [`session-stg-deploy.md`](../runbooks/session-stg-deploy.md), [`session-prd-deploy.md`](../runbooks/session-prd-deploy.md) | 5 |
 | [14. CI](14-ci.md) | `.github/workflows/`, `ci/` | [`github-setup.md`](../runbooks/github-setup.md), [`ci.md`](../reference/ci.md) | 5, 2 |
 | [15. Chi phí](15-cost.md) | [`aws/paid-features.json`](../../aws/paid-features.json) | [`paid-features.md`](../runbooks/paid-features.md) | 3 |
+| [16. Buổi stg](16-stg-session.md) | `aws/accounts/stg`, `aws/envs/stg`, `aws/gitops/stg` | [`session-stg.md`](../runbooks/session-stg.md) và các trang pha của nó | 5, 1, 2, 3 |
 
 Runbook khi cần, ngoài chuỗi dựng: [`break-glass.md`](../runbooks/break-glass.md) khi đường thường hỏng,
 [`lab-teardown.md`](../runbooks/lab-teardown.md) khi gỡ nền sống lâu có chủ đích.
