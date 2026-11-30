@@ -163,42 +163,43 @@ Cột "buổi" là một buổi 4 giờ của một env; "24/7" là một env ch
 mỗi tháng khi không buổi nào chạy, tháng 1, cờ của file. "chưa đo" là ô mà nguồn không có số; "—" là dịch vụ chỉ có phí giữ. stg: node
 Spot, cờ `off`; prd: giá trị production (cờ `always`).
 
-| Dịch vụ | Dùng làm gì ở svp | stg buổi | stg 24/7 | prd buổi | prd 24/7 | Phí giữ | Đơn vị tính | Nguồn |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| EKS | Control plane của cluster mỗi env | 0,40 | 73,0 | 0,40 | 73,0 | — | cluster-giờ 0,100 | ADR-0048 phụ lục H₀; ADR-0034 phụ lục §12 |
-| EC2: nhóm node hệ thống, bastion | Node `m7g.large` on-demand chạy phần nền tảng (stg 2, prd 3); bastion `t4g.nano` giữ tunnel tới API | 0,82 (bastion: chưa đo) | 148,9 (bastion: chưa đo) | 1,24 | 227,1 | — | instance-giờ: `m7g.large` 0,102, `t4g.nano` 0,005; stg 4 × 2 × 0,102, prd 4 × (3 × 0,102 + 0,005) | ADR-0056 §3; ADR-0048 phụ lục H₀; ADR-0034 phụ lục §12 |
-| EC2: node Karpenter | Node cho workload: Spot ở stg, on-demand ở prd | 0,52–0,56 | 86,9 (on-demand 223,4) | 0,20 | chưa đo (74,5 mỗi node) | — | node-giờ: Spot 0,0398, on-demand 0,102; stg 3 node × 4 giờ + 1–2 node k6 × 1 giờ; prd 2 node đo × 1 giờ | ADR-0034 phụ lục §12; ADR-0048 phụ lục O₀ |
-| EBS | Đĩa node, PVC (trừ broker), bastion | 0,06 | 11,7 | 0,07 | 12,4 | — | GB-tháng gp3 0,096, ~120–130 GB (ước) | ADR-0034 phụ lục §12; ADR-0048 phụ lục H₀ |
-| NAT gateway, IPv4, truyền dữ liệu | Đường ra Internet của node; dữ liệu kéo image; truyền giữa AZ | 0,81 | 46,7 (dữ liệu: chưa đo) | 1,82 | 140,1 (dữ liệu: chưa đo) | — | NAT-giờ 0,059 và GB 0,059; IPv4-giờ 0,005; giữa AZ 0,01 mỗi GB mỗi chiều. stg: 0,236 + 0,02 + dữ liệu 10 GB 0,59 − 0,12 (đã qua endpoint) + giữa AZ 0,08; prd: 3 NAT 0,708 + 0,06 + 15 GB 0,89 − 0,12 + giữa AZ 0,28 | ADR-0034 phụ lục §12; ADR-0048 phụ lục H₀, O₀; ADR-0053 phụ lục §16; ADR-0064 phụ lục §7 |
-| RDS PostgreSQL | Database của bốn service; stg `db.t4g.small` một AZ, prd `db.m7g.large` Multi-AZ, 20 GB gp3 | 0,22 | 40,1 | 1,90 | 347,5 | — | instance-giờ: `db.t4g.small` 0,051, `db.m7g.large` Multi-AZ 0,468; gp3 GB-tháng 0,138 (stg), 0,276 (Multi-AZ) | ADR-0034 phụ lục §12; ADR-0048 phụ lục H₀; ADR-0078 phụ lục "Buổi prd" |
-| MSK | Kafka KRaft: stg 2, prd 3 broker `kafka.m7g.large`, đĩa 10 GB mỗi broker | 2,05 | 374,7 | 3,08 | 562,1 | — | broker-giờ 0,255; GB-tháng 0,12; stg 4 × (0,51 + 0,0033) | ADR-0084 phụ lục "Giá MSK"; ADR-0053 phụ lục "Chi phí" |
-| ElastiCache for Valkey | Khoá, session, cache: stg 1 node `cache.t4g.micro`, prd 2 node `cache.m7g.large` | 0,08 | 14,0 | 1,26 | 230,1 | — | node-giờ: `cache.t4g.micro` 0,0192, `cache.m7g.large` 0,1576 | ADR-0053 phụ lục "Chi phí" |
-| VPC endpoint interface | 16 dịch vụ AWS không qua NAT (`interface_endpoint_services` của module `network`, gồm `mediaconvert`); stg 1 AZ, prd 3 AZ | 0,85 | 151,8 | 2,52 | 455,5 | — | endpoint-giờ-AZ 0,013, GB 0,01; stg 4 × 16 × 0,013 + 0,02, prd 4 × 16 × 3 × 0,013 + 0,02 | ADR-0064 phụ lục §7; ADR-0066 phụ lục "Mỗi buổi" |
-| ALB | Cổng vào từ CloudFront tới Envoy, ~1 LCU | 0,13 | 24,2 | 0,13 | 24,2 | — | giờ 0,0252 và LCU-giờ 0,008 | ADR-0061 phụ lục §13 |
-| CloudFront | Ba distribution (web, api, media); log chuẩn v2 | 0,02 | 0 trong hạn mức (vượt, log: chưa đo) | 0,03 (gồm query log Route 53) | 0 trong hạn mức (vượt, log: chưa đo) | trong dòng S3 | 1 TB và 10 triệu request mỗi tháng miễn phí; log v2 GB 0,25 và 0,049 Parquet | ADR-0061 phụ lục §13 |
-| WAF | Web ACL web, api, media (stg cũng pay-as-you-go) | 0,30 | 49,0 (request: chưa đo) | 0,36 | 49,0 (request: chưa đo) | — | web ACL 5, luật 1, Bot Control, ATP 10 mỗi tháng; request 0,60 mỗi triệu; 49 × 4 ÷ 730 = 0,27, request prd gồm 0,03 và 0,06 của hai nguồn | ADR-0061 phụ lục §13; ADR-0084 §5; ADR-0048 phụ lục O₀ |
-| Amazon Managed Prometheus (AMP) | Metric của cluster, luật cảnh báo; gồm OpenCost và uptime | 2,61–2,69 | 413 | 2,61–2,70 | ≥ 413 | < 0,3 (gộp AMP, log, span của hai env) | 10 triệu mẫu 0,90 (tới 2 tỷ), 0,35 sau; 40 triệu mẫu đầu miễn phí cho cả tổ chức: 2,52 buổi đầu tháng (0,72 một env, 4,32 buổi sau) + 0,09–0,17 (stg), 0,09–0,18 (prd) của OpenCost, uptime | ADR-0063 phụ lục §12; ADR-0074 phụ lục "Mỗi buổi 4 giờ" |
-| Amazon Managed Grafana (AMG) | Dashboard: stg cờ `off`, prd hai user | 0 (`session` 18) | 0 | 18 | 18 | 0 (`always` 9 mỗi env) | user-tháng 9 (Editor, Admin), 5 (Viewer); tối thiểu một Editor mỗi workspace; buổi prd 9 tối thiểu + 9 của tháng có buổi | ADR-0063 phụ lục §12; ADR-0071 phụ lục "Theo cờ (stg)" |
-| CloudWatch Logs và alarm | Log OTLP, log control plane, broker, RDS; flow log; alarm dịch vụ managed | 0,55–0,75 | chưa đo | 2,09–2,29 | chưa đo | 0,25 (alarm DNSSEC 0,20, query log, lưu < 0,05) | GB nạp 0,70, GB-tháng 0,03; vended log GB 0,35 và 0,049 Parquet; alarm-tháng 0,10. stg: log 0,35 + flow log 0,2–0,4; prd: 0,35 + 1,40 + broker 0,14 + flow log 0,2–0,4 | ADR-0063 phụ lục §12; ADR-0048 phụ lục O₀; ADR-0053 phụ lục §16; ADR-0060 phụ lục §12; ADR-0061 phụ lục §13 |
-| X-Ray (Transaction Search) | Span của trace | 0,35 | chưa đo | 0,35 | chưa đo | trong dòng AMP | GB span 0,35; ~1 GB mỗi buổi | ADR-0063 phụ lục §12 |
-| S3 | Bucket `uploads`, `media`; Log Archive; state; log CloudFront | 0,003 | chưa đo | 0,01 | chưa đo | 1,19 | GB-tháng 0,025; PUT, LIST 0,005 mỗi 1 000. Giữ: Log Archive 1,1 + log trail 0,03 + state < 0,01 + log CloudFront < 0,05 | ADR-0066 phụ lục "Mỗi buổi"; ADR-0060 phụ lục §12; ADR-0048 phụ lục R; ADR-0061 phụ lục §13 |
-| KMS | Key CMK theo dữ liệu: 18 key sống giữa buổi (state ×3, CloudTrail cũ, log archive ×2, EBS ×2, backup ×3, ECR ×2, observability ×2, DNSSEC, SNS alarm ×2), 12 sau khi gỡ sáu key EBS, ECR, observability không còn mã hoá gì (ADR-0087) và 5 key mỗi root env (MSK, RDS, `uploads`, alarm, EKS) | 0,03 | 5,0 | 0,03 | 5,0 | 18,3 | key-tháng 1,00, tính theo giờ; request 0,03 mỗi 10 000 (20 000 đầu miễn phí); giữ: 18 + 0,3 request | ADR-0078 phụ lục "Xét lại"; ADR-0060, 0061, 0062, 0063, 0067 phụ lục; ADR-0048 phụ lục R |
-| Route 53 | Hosted zone của tổ chức và hai env; ký DNSSEC prd | 0 | — | 0 | — | 1,55 | zone-tháng 0,50 ×3; truy vấn alias 0; `Sign` 0,15 mỗi 10 000 (< 0,05) | ADR-0048 phụ lục R; ADR-0061 phụ lục §13 |
-| ECR | Image phát hành và cache image bên thứ ba | 0 | — | 0 | — | 1,8 (tháng 6: 9,8) | GB-tháng 0,10; giữ: cache ~5 GB mỗi account 1,00 + repo phát hành 0,8 | ADR-0062 phụ lục §11 |
-| Secrets Manager | Secret của MSK, Valkey, RDS, ký media; secret cache ECR | 0,02 | 3,6 (secret khác của stg: chưa đo) | 0,05 | 8,0 | 1,6 | secret-tháng 0,40; stg 9, prd 20 (+ ký media 0,002 mỗi buổi); giữ: 4 secret cache | ADR-0053 phụ lục "Chi phí"; ADR-0048 phụ lục H₀; ADR-0062 phụ lục §11; ADR-0078 phụ lục "Buổi prd" |
-| MediaConvert | Transcode HLS, frame capture | 0,64 | chưa đo | 0,64 | chưa đo | — | phút chuẩn hoá 0,0085 (SD 1×, HD 2×), tối thiểu 10 s mỗi output | ADR-0066 phụ lục "Mỗi buổi" |
-| SQS | Hàng đợi sự kiện transcode | 0,001 | chưa đo | 0,001 | chưa đo | — | 0,40 mỗi triệu request | ADR-0066 phụ lục "Mỗi buổi" |
-| GuardDuty | Phát hiện lạm dụng, Runtime, log audit EKS, RDS | 0,5 | chưa đo | 0,5 | chưa đo | 2,45 | event CloudTrail 4,60 mỗi triệu; Runtime 1,85 mỗi vCPU-tháng; giữ: 2,4 năm account + 0,05 `svp-backup` | ADR-0060 phụ lục §12; ADR-0078 phụ lục "Tháng không buổi" |
-| Security Hub CSPM | Chấm control; stg cờ `off`: 0,02 là khoản nguồn tính khi bật, nằm trong Cộng buổi stg | 0,02 | 0 | 2,8–4,8 | 1,8 | 1,8 | check 0,001; prd: 0,02 + 1–3 theo thay đổi + 1,8 tháng | ADR-0060 phụ lục §12; ADR-0067 phụ lục "Mỗi buổi"; ADR-0071 phụ lục |
-| AWS Config | Recorder, item cấu hình; stg cờ `off`: 0,22 là item nguồn tính khi bật, nằm trong Cộng buổi stg | 0,22 | 0 | 2,5–5,0 | 0,3 | 0,44 | item 0,003; stg: edge 0,09 + endpoint 0,05 + transcode 0,024 + backup 0,06; prd: 0,22 + 2–4,5 + 0,3 tháng; giữ: recorder 0,3 + recovery point 0,09 + ~0,05 | ADR-0060 phụ lục §12; ADR-0061, 0064, 0066, 0067 phụ lục |
-| Inspector | Quét lại image bên thứ ba; stg cờ `off` | 0 | 0 | ≤ 9 | ≤ 9 | 0,3 (phần còn lại của 5,7 ở ECR) | image quét lần đầu 0,09; quét lại 0,01 | ADR-0062 phụ lục §11; ADR-0063 phụ lục §12 "Bảng tổng của run" |
-| AWS Backup | Recovery point, bản copy sang `svp-backup`, diễn tập khôi phục PITR | 0,07 | chưa đo | 0,26 | chưa đo | 1,32 | GB-tháng warm 0,06, snapshot RDS 0,095; giữ: bản copy prd 1,25 + stg 0,07; buổi: instance PITR + request (0,15 và 0,34 trừ item Config, Security Hub) | ADR-0067 phụ lục "Chi phí" |
-| CloudTrail | Trail tổ chức `svp-audit`, data event prd | 0 | — | 0 (~0,01) | — | 0 | bản đầu management event miễn phí; data event 0,000001 | ADR-0060 phụ lục §12 |
-| Budgets, Cost Anomaly Detection | Báo tiền theo hạn mức và bất thường | — | — | — | — | 0 | không tính phí (budget không action) | ADR-0048 phụ lục R; ADR-0060 phụ lục §12 |
-| **Cộng** | | **~11,3–11,6** | **~1 443** | **~51,9–56,7** | **~2 576** (ước: AMP ≥, Inspector ≤) | **~31,3** (tháng 6: ~39,3) | cộng cột; phép kiểm dưới bảng | |
+| Dịch vụ | Dùng làm gì ở svp | stg buổi | stg buổi đo | stg 24/7 | prd buổi | prd 24/7 | Phí giữ | Đơn vị tính | Nguồn |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| EKS | Control plane của cluster mỗi env | 0,40 | 0,41 | 73,0 | 0,40 | 73,0 | — | cluster-giờ 0,100 | ADR-0048 phụ lục H₀; ADR-0034 phụ lục §12 |
+| EC2: nhóm node hệ thống, bastion | Node `m7g.large` on-demand chạy phần nền tảng (stg 2, prd 3); bastion `t4g.nano` giữ tunnel tới API | 0,82 (bastion: chưa đo) | 1,19 (EC2 compute, gồm node Karpenter) | 148,9 (bastion: chưa đo) | 1,24 | 227,1 | — | instance-giờ: `m7g.large` 0,102, `t4g.nano` 0,005; stg 4 × 2 × 0,102, prd 4 × (3 × 0,102 + 0,005) | ADR-0056 §3; ADR-0048 phụ lục H₀; ADR-0034 phụ lục §12 |
+| EC2: node Karpenter | Node cho workload: Spot ở stg, on-demand ở prd | 0,52–0,56 | gộp ở dòng trên | 86,9 (on-demand 223,4) | 0,20 | chưa đo (74,5 mỗi node) | — | node-giờ: Spot 0,0398, on-demand 0,102; stg 3 node × 4 giờ + 1–2 node k6 × 1 giờ; prd 2 node đo × 1 giờ | ADR-0034 phụ lục §12; ADR-0048 phụ lục O₀ |
+| EBS | Đĩa node, PVC (trừ broker), bastion | 0,06 | gộp ở dòng NAT | 11,7 | 0,07 | 12,4 | — | GB-tháng gp3 0,096, ~120–130 GB (ước) | ADR-0034 phụ lục §12; ADR-0048 phụ lục H₀ |
+| NAT gateway, IPv4, truyền dữ liệu | Đường ra Internet của node; dữ liệu kéo image; truyền giữa AZ | 0,81 | 0,53 (EC2-Other: NAT, EBS) | 46,7 (dữ liệu: chưa đo) | 1,82 | 140,1 (dữ liệu: chưa đo) | — | NAT-giờ 0,059 và GB 0,059; IPv4-giờ 0,005; giữa AZ 0,01 mỗi GB mỗi chiều. stg: 0,236 + 0,02 + dữ liệu 10 GB 0,59 − 0,12 (đã qua endpoint) + giữa AZ 0,08; prd: 3 NAT 0,708 + 0,06 + 15 GB 0,89 − 0,12 + giữa AZ 0,28 | ADR-0034 phụ lục §12; ADR-0048 phụ lục H₀, O₀; ADR-0053 phụ lục §16; ADR-0064 phụ lục §7 |
+| RDS PostgreSQL | Database của bốn service; stg `db.t4g.small` một AZ, prd `db.m7g.large` Multi-AZ, 20 GB gp3 | 0,22 | 0,22 | 40,1 | 1,90 | 347,5 | — | instance-giờ: `db.t4g.small` 0,051, `db.m7g.large` Multi-AZ 0,468; gp3 GB-tháng 0,138 (stg), 0,276 (Multi-AZ) | ADR-0034 phụ lục §12; ADR-0048 phụ lục H₀; ADR-0078 phụ lục "Buổi prd" |
+| MSK | Kafka KRaft: stg 2, prd 3 broker `kafka.m7g.large`, đĩa 10 GB mỗi broker | 2,05 | 1,57 | 374,7 | 3,08 | 562,1 | — | broker-giờ 0,255; GB-tháng 0,12; stg 4 × (0,51 + 0,0033) | ADR-0084 phụ lục "Giá MSK"; ADR-0053 phụ lục "Chi phí" |
+| ElastiCache for Valkey | Khoá, session, cache: stg 1 node `cache.t4g.micro`, prd 2 node `cache.m7g.large` | 0,08 | 0,08 | 14,0 | 1,26 | 230,1 | — | node-giờ: `cache.t4g.micro` 0,0192, `cache.m7g.large` 0,1576 | ADR-0053 phụ lục "Chi phí" |
+| VPC endpoint interface | 16 dịch vụ AWS không qua NAT (`interface_endpoint_services` của module `network`, gồm `mediaconvert`); stg 1 AZ, prd 3 AZ | 0,85 | 0,88 (gồm IPv4) | 151,8 | 2,52 | 455,5 | — | endpoint-giờ-AZ 0,013, GB 0,01; stg 4 × 16 × 0,013 + 0,02, prd 4 × 16 × 3 × 0,013 + 0,02 | ADR-0064 phụ lục §7; ADR-0066 phụ lục "Mỗi buổi" |
+| ALB | Cổng vào từ CloudFront tới Envoy, ~1 LCU | 0,13 | 0,13 | 24,2 | 0,13 | 24,2 | — | giờ 0,0252 và LCU-giờ 0,008 | ADR-0061 phụ lục §13 |
+| CloudFront | Ba distribution (web, api, media); log chuẩn v2 | 0,02 | chưa đo | 0 trong hạn mức (vượt, log: chưa đo) | 0,03 (gồm query log Route 53) | 0 trong hạn mức (vượt, log: chưa đo) | trong dòng S3 | 1 TB và 10 triệu request mỗi tháng miễn phí; log v2 GB 0,25 và 0,049 Parquet | ADR-0061 phụ lục §13 |
+| WAF | Web ACL web, api, media (stg cũng pay-as-you-go) | 0,30 | 0,29 | 49,0 (request: chưa đo) | 0,36 | 49,0 (request: chưa đo) | — | web ACL 5, luật 1, Bot Control, ATP 10 mỗi tháng; request 0,60 mỗi triệu; 49 × 4 ÷ 730 = 0,27, request prd gồm 0,03 và 0,06 của hai nguồn | ADR-0061 phụ lục §13; ADR-0084 §5; ADR-0048 phụ lục O₀ |
+| Amazon Managed Prometheus (AMP) | Metric của cluster, luật cảnh báo; gồm OpenCost và uptime | 2,61–2,69 | 0 (40 triệu mẫu miễn phí cả tổ chức; tháng 11 không có dòng) | 413 | 2,61–2,70 | ≥ 413 | < 0,3 (gộp AMP, log, span của hai env) | 10 triệu mẫu 0,90 (tới 2 tỷ), 0,35 sau; 40 triệu mẫu đầu miễn phí cho cả tổ chức: 2,52 buổi đầu tháng (0,72 một env, 4,32 buổi sau) + 0,09–0,17 (stg), 0,09–0,18 (prd) của OpenCost, uptime | ADR-0063 phụ lục §12; ADR-0074 phụ lục "Mỗi buổi 4 giờ" |
+| Amazon Managed Grafana (AMG) | Dashboard: stg cờ `off`, prd hai user | 0 (`session` 18) | chưa đo | 0 | 18 | 18 | 0 (`always` 9 mỗi env) | user-tháng 9 (Editor, Admin), 5 (Viewer); tối thiểu một Editor mỗi workspace; buổi prd 9 tối thiểu + 9 của tháng có buổi | ADR-0063 phụ lục §12; ADR-0071 phụ lục "Theo cờ (stg)" |
+| CloudWatch Logs và alarm | Log OTLP, log control plane, broker, RDS; flow log; alarm dịch vụ managed | 0,55–0,75 | 0,01 | chưa đo | 2,09–2,29 | chưa đo | 0,25 (alarm DNSSEC 0,20, query log, lưu < 0,05) | GB nạp 0,70, GB-tháng 0,03; vended log GB 0,35 và 0,049 Parquet; alarm-tháng 0,10. stg: log 0,35 + flow log 0,2–0,4; prd: 0,35 + 1,40 + broker 0,14 + flow log 0,2–0,4 | ADR-0063 phụ lục §12; ADR-0048 phụ lục O₀; ADR-0053 phụ lục §16; ADR-0060 phụ lục §12; ADR-0061 phụ lục §13 |
+| X-Ray (Transaction Search) | Span của trace | 0,35 | 0 (Transaction Search ghi span vào CloudWatch Logs, tính ở dòng CloudWatch) | chưa đo | 0,35 | chưa đo | trong dòng AMP | GB span 0,35; ~1 GB mỗi buổi | ADR-0063 phụ lục §12 |
+| S3 | Bucket `uploads`, `media`; Log Archive; state; log CloudFront | 0,003 | chưa đo | chưa đo | 0,01 | chưa đo | 1,19 | GB-tháng 0,025; PUT, LIST 0,005 mỗi 1 000. Giữ: Log Archive 1,1 + log trail 0,03 + state < 0,01 + log CloudFront < 0,05 | ADR-0066 phụ lục "Mỗi buổi"; ADR-0060 phụ lục §12; ADR-0048 phụ lục R; ADR-0061 phụ lục §13 |
+| KMS | Key CMK theo dữ liệu: 18 key sống giữa buổi (state ×3, CloudTrail cũ, log archive ×2, EBS ×2, backup ×3, ECR ×2, observability ×2, DNSSEC, SNS alarm ×2), 12 sau khi gỡ sáu key EBS, ECR, observability không còn mã hoá gì (ADR-0087) và 5 key mỗi root env (MSK, RDS, `uploads`, alarm, EKS) | 0,03 | ~0 (key tính ở phí giữ) | 5,0 | 0,03 | 5,0 | 18,3 | key-tháng 1,00, tính theo giờ; request 0,03 mỗi 10 000 (20 000 đầu miễn phí); giữ: 18 + 0,3 request | ADR-0078 phụ lục "Xét lại"; ADR-0060, 0061, 0062, 0063, 0067 phụ lục; ADR-0048 phụ lục R |
+| Route 53 | Hosted zone của tổ chức và hai env; ký DNSSEC prd | 0 | chưa đo | — | 0 | — | 1,55 | zone-tháng 0,50 ×3; truy vấn alias 0; `Sign` 0,15 mỗi 10 000 (< 0,05) | ADR-0048 phụ lục R; ADR-0061 phụ lục §13 |
+| ECR | Image phát hành và cache image bên thứ ba | 0 | 0,02 | — | 0 | — | 1,8 (tháng 6: 9,8) | GB-tháng 0,10; giữ: cache ~5 GB mỗi account 1,00 + repo phát hành 0,8 | ADR-0062 phụ lục §11 |
+| Secrets Manager | Secret của MSK, Valkey, RDS, ký media; secret cache ECR | 0,02 | 0,10 | 3,6 (secret khác của stg: chưa đo) | 0,05 | 8,0 | 1,6 | secret-tháng 0,40; stg 9, prd 20 (+ ký media 0,002 mỗi buổi); giữ: 4 secret cache | ADR-0053 phụ lục "Chi phí"; ADR-0048 phụ lục H₀; ADR-0062 phụ lục §11; ADR-0078 phụ lục "Buổi prd" |
+| MediaConvert | Transcode HLS, frame capture | 0,64 | 0,03 | chưa đo | 0,64 | chưa đo | — | phút chuẩn hoá 0,0085 (SD 1×, HD 2×), tối thiểu 10 s mỗi output | ADR-0066 phụ lục "Mỗi buổi" |
+| SQS | Hàng đợi sự kiện transcode | 0,001 | chưa đo | chưa đo | 0,001 | chưa đo | — | 0,40 mỗi triệu request | ADR-0066 phụ lục "Mỗi buổi" |
+| GuardDuty | Phát hiện lạm dụng, Runtime, log audit EKS, RDS | 0,5 | chưa đo | chưa đo | 0,5 | chưa đo | 2,45 | event CloudTrail 4,60 mỗi triệu; Runtime 1,85 mỗi vCPU-tháng; giữ: 2,4 năm account + 0,05 `svp-backup` | ADR-0060 phụ lục §12; ADR-0078 phụ lục "Tháng không buổi" |
+| Security Hub CSPM | Chấm control; stg cờ `off`: 0,02 là khoản nguồn tính khi bật, nằm trong Cộng buổi stg | 0,02 | chưa đo | 0 | 2,8–4,8 | 1,8 | 1,8 | check 0,001; prd: 0,02 + 1–3 theo thay đổi + 1,8 tháng | ADR-0060 phụ lục §12; ADR-0067 phụ lục "Mỗi buổi"; ADR-0071 phụ lục |
+| AWS Config | Recorder, item cấu hình; stg cờ `off`: 0,22 là item nguồn tính khi bật, nằm trong Cộng buổi stg | 0,22 | chưa đo | 0 | 2,5–5,0 | 0,3 | 0,44 | item 0,003; stg: edge 0,09 + endpoint 0,05 + transcode 0,024 + backup 0,06; prd: 0,22 + 2–4,5 + 0,3 tháng; giữ: recorder 0,3 + recovery point 0,09 + ~0,05 | ADR-0060 phụ lục §12; ADR-0061, 0064, 0066, 0067 phụ lục |
+| Inspector | Quét lại image bên thứ ba; stg cờ `off` | 0 | chưa đo | 0 | ≤ 9 | ≤ 9 | 0,3 (phần còn lại của 5,7 ở ECR) | image quét lần đầu 0,09; quét lại 0,01 | ADR-0062 phụ lục §11; ADR-0063 phụ lục §12 "Bảng tổng của run" |
+| AWS Backup | Recovery point, bản copy sang `svp-backup`, diễn tập khôi phục PITR | 0,07 | chưa đo | chưa đo | 0,26 | chưa đo | 1,32 | GB-tháng warm 0,06, snapshot RDS 0,095; giữ: bản copy prd 1,25 + stg 0,07; buổi: instance PITR + request (0,15 và 0,34 trừ item Config, Security Hub) | ADR-0067 phụ lục "Chi phí" |
+| CloudTrail | Trail tổ chức `svp-audit`, data event prd | 0 | chưa đo | — | 0 (~0,01) | — | 0 | bản đầu management event miễn phí; data event 0,000001 | ADR-0060 phụ lục §12 |
+| Budgets, Cost Anomaly Detection | Báo tiền theo hạn mức và bất thường | — | chưa đo | — | — | — | 0 | không tính phí (budget không action) | ADR-0048 phụ lục R; ADR-0060 phụ lục §12 |
+| **Cộng** | | **~11,3–11,6** | **5,46** | **~1 443** | **~51,9–56,7** | **~2 576** (ước: AMP ≥, Inspector ≤) | **~31,3** (tháng 6: ~39,3) | cộng cột; phép kiểm dưới bảng | |
 
-Số là ước theo giá niêm yết, không phải số đã đo: Cost Explorer sau buổi thay bằng số đo thật (cột "đo thật" thêm khi có). ACM, IAM, SNS,
-EventBridge, Organizations và IAM Identity Center không có dòng vì $0 ở mức svp dùng.
+Cột "stg buổi" là ước theo giá niêm yết; cột "stg buổi đo" là số Cost Explorer của buổi 2026-11-24, đối chiếu ở đoạn
+"Đo và ước" sau bảng phí một buổi. ACM, IAM, SNS, EventBridge, Organizations và IAM Identity Center không có dòng vì
+$0 ở mức svp dùng.
 
 Phép kiểm cộng, mỗi cột với tổng sẵn có của trang (các bảng sau):
 
@@ -214,6 +215,8 @@ Phép kiểm cộng, mỗi cột với tổng sẵn có của trang (các bảng
   (lõi ~4,6 + endpoint ~0,75 + edge ~0,55 + transcode ~0,72 + flow log 0,2–0,4 + AMP, log, span 3,22 + GuardDuty 0,5 +
   backup ~0,15). Lệch ~0,3 vì dòng lõi ~4,6 lấy cận trên 2,4 của ADR-0034 (cộng lại ra 2,26–2,30) và còn NLB 4 × 0,041 = 0,16
   mà edge đã thay bằng ALB.
+- **stg buổi đo**: cộng cột đo 5,46, không gồm KMS (key tính ở phí giữ) và thuế 0,04; tổng ngày stg 5,67 trừ nền 0,20
+  còn 5,47: chỉ xấp xỉ, vì 5,67 còn thuế và phần key của stg, nền 0,20 cũng chủ yếu là key (đoạn "Đo và ước").
 - **prd buổi**: cộng 51,89–56,68, tổng sẵn có ~52,5–56,6. Lệch −0,23 vì H₀ còn NLB, IPv4 của NLB và web ACL cố định
   (4 × (0,031 + 0,015 + 0,011)) mà bảng này tính ở ALB, WAF của edge; còn lại là làm tròn "~4–8" của ADR-0060: các thành phần
   cộng 3,7–8,4.
@@ -233,6 +236,7 @@ Phép kiểm cộng, mỗi cột với tổng sẵn có của trang (các bảng
 | `aws/envs/<env>` | không: gỡ cùng buổi; KMS key chờ xoá | — | 0 | ADR-0048 phụ lục bảng R; ADR-0071 phụ lục "Không cờ" |
 | `aws/gitops/<env>` | không: chỉ đối tượng Kubernetes trên cluster của buổi | — | 0 | chương 13. GitOps |
 | **Cả tổ chức** | | | **~31,1 tháng 1; ~39,4 tháng 6** (dùng thử tháng đầu không trừ) | ADR-0078 phụ lục "Chi phí", "Tháng không buổi" |
+| Đo, tháng 11/2026 (ngày không buổi, mỗi ngày) | Theo account: stg 0,20, prd 0,26, management 0,07, `svp-log-archive` 0,09, `svp-security` 0,03, `svp-backup` 0,03 | USD mỗi ngày | 0,68 mỗi ngày ≈ 20 mỗi tháng (ước ~31,1 tháng 1) | Cost Explorer, tháng 11/2026 |
 
 **Phí một buổi** (4 giờ, một env):
 
@@ -244,7 +248,7 @@ Phép kiểm cộng, mỗi cột với tổng sẵn có của trang (các bảng
 | `aws/baseline` | Config theo cờ | `off` 0, `always` 2–4,5 | trong dòng `aws/security` | ADR-0060 phụ lục §12 "Thêm mỗi buổi" |
 | `aws/gitops/<env>` | Argo CD trên node của buổi; service mesh | 0 | 0; service mesh: không có số đo | chương 13. GitOps; ADR-0065 §8; ADR-0078 phụ lục "Buổi prd" |
 | `aws/bootstrap`, `github`, `aws/org`, `aws/log-archive`, `aws/backup` | data event prd, log WAF, bản copy (tính ở phí giữ) | ~0 | ~0 | ADR-0078 phụ lục "Xét lại" |
-| **Cả buổi** | | không có tổng ở một nguồn: đo bằng Cost Explorer sau buổi | **~52,5–56,6** cộng phần không có số đo | ADR-0078 phụ lục "Buổi prd" |
+| **Cả buổi** | | không có tổng ở một nguồn; đo ở buổi 2026-11-24: 5,46 (cột "stg buổi đo" của bảng dịch vụ, không gồm KMS) | **~52,5–56,6** cộng phần không có số đo | ADR-0078 phụ lục "Buổi prd" |
 
 Nguồn: [ADR-0078 phụ
 lục](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/appendix/0078-paid-features-lean-defaults.md#chi-phí),
@@ -252,6 +256,16 @@ lục](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/appendix/007
 lục](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/appendix/0071-paid-features.md#bảng-tháng-không-buổi), các phụ
 lục chi phí mà hai bảng đó trích (ADR-0048, 0053, 0060, 0061, 0062, 0063, 0064, 0066, 0067), và
 [ADR-0084](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0084-stg-msk-media-sizing.md) §5 cho MSK, media của stg.
+
+**Đo và ước ở stg, tháng 11/2026.** Buổi stg 24/11 đo được 5,46 USD theo cột dịch vụ (không gồm KMS), ước của bảng là ~11,3–11,6 cho
+một buổi 4 giờ. Buổi đo ngắn hơn 4 giờ: MSK chạy khoảng 3 giờ (1,57 ÷ 0,513 mỗi giờ), nên phần theo giờ thấp hơn ước.
+Tải nhẹ, nên các khoản theo dùng thấp hơn ước. AMP bằng 0 vì 40 triệu mẫu đầu miễn phí tính chung cho cả tổ chức.
+GuardDuty và Security Hub đang dùng thử 30 ngày, nên phí giữ đo được (0,68 mỗi ngày) thấp hơn ước; sáu key cũ của
+[ADR-0087](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0087-kms-key-consolidation.md) vẫn còn tính
+trong số đo tới khi gỡ. Cộng các dòng dịch vụ của buổi (5,46, không gồm KMS) khớp tổng account stg ngày 24/11 trừ nền
+(5,67 − 0,20 = 5,47) chỉ xấp xỉ: 5,67 còn thuế và phần key của stg. KMS không đưa vào cột buổi: dòng KMS 0,43 của
+Cost Explorer gộp key của stg và prd, phần lớn là tiền key giữ của hai account (~0,2 mỗi account mỗi ngày), nên tính ở
+phí giữ.
 
 **Nếu env chạy 24/7** (ước theo tháng 730 giờ, không phải số Cost Explorer): giá theo giờ trong các ADR mà bảng phí một buổi dẫn,
 nhân 730, cộng khoản theo tháng. Bảng trả lời vì sao env chỉ sống trong buổi: một tháng stg chạy liên tục bằng phần theo giờ của khoảng
@@ -294,7 +308,8 @@ Bảng trên là trạng thái mà code khai báo. Runbook có bước kiểm ch
 `No changes.`, kiểu quét registry, workspace, recorder sau mỗi lần đổi cờ), mục 7f của
 [`org-security-setup.md`](../runbooks/org-security-setup.md#7f-chi-phí-sau-1-và-7-ngày) (chi phí theo dịch vụ sau 1 và 7 ngày), và hai lượt
 `sweep.sh` cuối mỗi buổi (mục [Kết thúc buổi](../runbooks/session-stg.md#kết-thúc-buổi) của `session-stg.md`). Số
-của bảng phí là ước tính của ADR, chưa phải số đã đo: một số chỉ coi là đúng khi Cost Explorer sau buổi cho số gần nó.
+của bảng phí là ước của ADR; cột "stg buổi đo" là số của Cost Explorer, đối chiếu ở đoạn "Đo và ước" sau bảng phí một
+buổi.
 
 ## Thiết kế và đánh đổi
 
