@@ -1,0 +1,146 @@
+# One stg session in eleven phases, one way: build, check, tear down (the Order table of docs/runbooks/session-stg.md).
+# A phase shows its runbook steps, its root and a time: "đo" is the measured session of ADR-0084's appendix, "hạn" the
+# limit of the Order table where no measure exists. The chain snakes over three rows to stay one screen wide.
+vars: {
+  d2-config: {
+    layout-engine: elk
+    pad: 20
+  }
+}
+...@tokens
+
+title: "Một buổi stg đi một chiều, dựng → kiểm → gỡ: mỗi pha làm gì, mất bao lâu?" {
+  shape: text
+  near: top-center
+  style: {font-size: 18; bold: true}
+}
+
+all: "" {
+  grid-rows: 3
+  grid-columns: 4
+  grid-gap: 0
+  horizontal-gap: 90
+  vertical-gap: 80
+  style: {stroke: transparent; fill: transparent}
+
+  p1: "1. Chuẩn bị" {
+    class: governance
+    grid-rows: 3
+    grid-gap: 24
+    vertical-gap: 6
+    s: "điều kiện · terminal ·\npreflight, chỉ đọc" {class: sub}
+    t: "không tính tiền" {class: sub}
+    r: "trước bước 1" {class: root}
+  }
+  p2: "2. Kiểm account và DNS" {
+    class: governance
+    grid-rows: 3
+    grid-gap: 24
+    vertical-gap: 6
+    s: "profile đúng svp-stg ·\nzone được uỷ quyền" {class: sub}
+    t: "hạn 4 phút" {class: sub}
+    r: "bước 1–2" {class: root}
+  }
+  p3: "3. Mở tính năng của buổi" {
+    class: workload
+    grid-rows: 3
+    grid-gap: 24
+    vertical-gap: 6
+    s: "AMG theo cờ; cờ off:\nkhông tạo gì" {class: sub}
+    t: "hạn 17 phút" {class: sub}
+    r: "aws/accounts/stg · 3–5" {class: root}
+  }
+  p4: "4. Dựng env" {
+    class: workload
+    grid-rows: 3
+    grid-gap: 24
+    vertical-gap: 6
+    s: "VPC · EKS · RDS · MSK ·\nElastiCache · edge · media" {class: sub}
+    t: "đo: MSK 24m54s; tính tiền\ntừ bước 9" {class: sub}
+    r: "aws/envs/stg · 6–10" {class: root}
+  }
+
+  p8: "8. Phép kiểm lõi" {
+    class: detection
+    grid-rows: 3
+    grid-gap: 24
+    vertical-gap: 6
+    s: "smoke · phát video · cảnh\nbáo · mesh · bảo vệ account" {class: sub}
+    t: "đo: smoke 52 s; tới\nmốc 3 giờ" {class: sub}
+    r: "bước 16 · finding" {class: root}
+  }
+  p7: "7. Chờ Argo CD" {
+    class: workload
+    grid-rows: 3
+    grid-gap: 24
+    vertical-gap: 6
+    s: "wave -1 tới 8 Healthy ·\ntarget ALB healthy" {class: sub}
+    t: "hạn 45 phút" {class: sub}
+    r: "bước 15" {class: root}
+  }
+  p6: "6. Cài Argo CD" {
+    class: workload
+    grid-rows: 3
+    grid-gap: 24
+    vertical-gap: 6
+    s: "Argo CD · cluster Secret ·\nApplicationSet" {class: sub}
+    t: "hạn 22 phút" {class: sub}
+    r: "aws/gitops/stg · 12–14" {class: root}
+  }
+  p5: "5. Tunnel, secret, cache image" {
+    class: workload
+    grid-rows: 3
+    grid-gap: 24
+    vertical-gap: 6
+    s: "tunnel SSM tới API · entry\nsvp/stg/* · cache ECR" {class: sub}
+    t: "hạn 5 phút (bước 11)" {class: sub}
+    r: "bước 11 và hai việc tay" {class: root}
+  }
+
+  p9: "9. Gỡ trong cluster, root gitops" {
+    class: alerting
+    grid-rows: 3
+    grid-gap: 24
+    vertical-gap: 6
+    s: "luật AMP · LB · EBS · node\nKarpenter · 5 tài nguyên" {class: sub}
+    t: "đo: ~15 phút, rồi 47 s" {class: sub}
+    r: "aws/gitops/stg · 20–22" {class: root}
+  }
+  p10: "10. Gỡ env" {
+    class: alerting
+    grid-rows: 3
+    grid-gap: 24
+    vertical-gap: 6
+    s: "xoá backup của buổi ·\n394 tài nguyên" {class: sub}
+    t: "đo: ~17 phút" {class: sub}
+    r: "aws/envs/stg · 23–27" {class: root}
+  }
+  p11: "11. Đóng tính năng, quét sót" {
+    class: alerting
+    grid-rows: 3
+    grid-gap: 24
+    vertical-gap: 6
+    s: "sweep.sh stg rồi mgmt:\ncả hai exit 0" {class: sub}
+    t: "hạn 25 phút" {class: sub}
+    r: "aws/accounts/stg · 28–31" {class: root}
+  }
+  total: "Cả buổi" {
+    class: data
+    grid-rows: 2
+    grid-gap: 24
+    vertical-gap: 6
+    s: "đo: 4h29m, gồm ~1 giờ\nsửa apply đỏ và deadlock" {class: sub}
+    t: "đo: 5,46 USD, không\ngồm KMS và thuế" {class: sub}
+  }
+}
+
+all.p1 -> all.p2: {class: control-flow}
+all.p2 -> all.p3: {class: control-flow}
+all.p3 -> all.p4: {class: control-flow}
+all.p4 -> all.p5: {class: control-flow}
+all.p5 -> all.p6: {class: control-flow}
+all.p6 -> all.p7: {class: control-flow}
+all.p7 -> all.p8: {class: control-flow}
+all.p8 -> all.p9: {class: control-flow}
+all.p9 -> all.p10: {class: control-flow}
+all.p10 -> all.p11: {class: control-flow}
