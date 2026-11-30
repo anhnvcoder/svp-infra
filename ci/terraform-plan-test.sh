@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Self-test of ci/terraform-plan.sh with fake docker, curl and gh first on PATH: no account, token or network is
 # reached, and the script's jq runs on the real docker in JQ_IMAGE of the Makefile. Runs on the Mac (bash 3.2) and on
-# Linux; needs docker, and jq for the inline step of plan.yml. The script runs from a copy in a tree of its own, so the
-# test writes nothing in this repository and can tell whether the script wrote outside $RUNNER_TEMP.
+# Linux; needs docker, openssl, and jq for the inline step of plan.yml. The script runs from a copy in a tree of its
+# own, so the test writes nothing in this repository and can tell whether the script wrote outside $RUNNER_TEMP.
 
 # Usage: ci/terraform-plan-test.sh
 #
@@ -28,6 +28,10 @@ bin=$work/bin infra=$work/infra log=$work/calls.log
 mkdir -p "$bin" "$infra/ci" "$infra/aws/accounts/stg" "$infra/aws/envs/stg"
 cp "$src/terraform-plan.sh" "$infra/ci/"
 printf 'region = "ap-southeast-1"\n' >"$infra/aws/envs/stg/stg.tfvars"
+paid='{"stg": {"managed_grafana": "off"}}'
+printf '%s\n' "$paid" >"$infra/aws/paid-features.json"
+# The PEM of the validation of media_signing_public_keys, as Terraform reads the HCL string.
+pem_re=$(sed -n 's/.*can(regex("\(.*\)", v))].*/\1/p' "$src/../aws/envs/prd/variables.tf" | sed 's/\\\\/\\/g')
 failures=0
 
 pass() { printf 'ok    %s\n' "$1"; }
@@ -246,17 +250,58 @@ expect "JQ_IMAGE without digest: plan refused before any call" bash -c '[ "$1" -
 run "no token" plan stg -- FAKE_NO_TOKEN=1
 expect "no OIDC token from the endpoint: red, no docker" bash -c '[ "$1" -ne 0 ] && [ "$(grep -c "^ARGS" "$2")" = 0 ]' _ "$rc" "$log"
 
-# --- no session ------------------------------------------------------------------------------------------------
+# --- no session: a build from an empty state ----------------------------------------------------------------------
+order='aws/envs/stg init,aws/envs/stg state,aws/accounts/stg init,aws/accounts/stg plan,aws/accounts/stg show,aws/envs/stg plan,aws/envs/stg show,'
+env_plan='^TF aws/envs/stg plan -input=false -lock=false -no-color -detailed-exitcode -var-file=/run/svp/env.tfvars -var-file=/run/svp/media-signing.tfvars.json -var-file=stg.tfvars -out=/tfdata/plan.tfplan$'
+build='No session open: a build from an empty state, with a throwaway media signing key. '
+expect "the PEM regex of variables.tf is found" test -n "$pem_re"
+keys=
 for session in empty destroyed; do
   run "no session ($session)" plan stg -- FAKE_SESSION=$session
   expect "state $session: plan exits 0, nothing on stderr" bash -c '[ "$1" -eq 0 ] && [ -z "$2" ]' _ "$rc" "$err"
+  expect "state $session: the order is that of an open session" \
+    test "$(sed -n 's/^TF \([^ ]*\) \([a-z]*\).*/\1 \2/p' "$log" | tr '\n' ',')" = "$order"
   expect "state $session: root account plans with session_open=false" \
     grep -q '^TF aws/accounts/stg plan .* -var session_open=false -out=/tfdata/plan.tfplan$' "$log"
-  expect "state $session: root env is not planned" bash -c '! grep -q "^TF aws/envs/stg plan" "$1"' _ "$log"
-  expect "state $session: the summary says why root env is not planned" has "$summary" 'Not planned: no session is open'
-  expect "state $session: a notice says it in the log" has "$out" '::notice::aws/envs/stg not planned'
+  expect "state $session: root env plans with the var files of an open session" grep -q "$env_plan" "$log"
+  media=$(sed -n 's/^MEDIA \(.*\) 600$/\1/p' "$log" | head -n 1)
+  expect "state $session: the media keys are slot a alone, a PEM the validation accepts, the file mode 600" bash -c '
+    jq -e --arg re "$2" "(.media_signing_public_keys | keys) == [\"a\"] and (.media_signing_public_keys.a | test(\$re))" \
+      <<<"$1" >/dev/null' _ "$media" "$pem_re"
+  expect "state $session: the throwaway public key is RSA 2048" bash -c '
+    jq -r .media_signing_public_keys.a <<<"$1" | openssl pkey -pubin -noout -text | grep -qF "(2048 bit)"' _ "$media"
+  keys="$keys$media"$'\n'
+  expect "state $session: no private key in the log, the calls or the summary" bash -c '
+    ! cat "$1" "$1.jq" "$2" "$3" "$4" | grep -q "PRIVATE KEY"' _ "$log" "$work/out" "$work/err" "$work/step.md"
+  expect "state $session: the summary heads root env with the build" has "$summary" "$build""3 to create, 1 to update"
+  expect "state $session: the short summary keeps the heading and counts, not the changes" bash -c '
+    grep -qF "$2" <<<"$1" && ! grep -qF "aws_kms_key" <<<"$1"' _ "$short" "$build""3 to create"
+  expect "state $session: no not-planned notice" lacks "$out" 'not planned'
   expect "state $session: nothing written outside RUNNER_TEMP, its work directory removed" not wrote_outside_runner
 done
+expect "no session: a new key each run" test "$(sort -u <<<"$keys" | grep -c .)" = 2
+
+printf '{}\n' >"$infra/aws/paid-features.json"
+run "no flags of the env" plan stg -- FAKE_SESSION=empty
+expect "managed_grafana unset (always): root env plans from the empty state" \
+  bash -c '[ "$1" -eq 0 ] && grep -q "$3" "$2"' _ "$rc" "$log" "$env_plan"
+
+printf '{"stg": {"managed_grafana": "session"}}\n' >"$infra/aws/paid-features.json"
+grafana='aws/envs/stg not planned: no session is open and managed_grafana is session (its workspace exists only in a session)'
+run "managed_grafana session" plan stg -- FAKE_SESSION=empty
+expect "managed_grafana session, no session: plan exits 0, nothing on stderr" \
+  bash -c '[ "$1" -eq 0 ] && [ -z "$2" ]' _ "$rc" "$err"
+expect "managed_grafana session, no session: root account plans, root env does not" bash -c '
+  grep -q "^TF aws/accounts/stg plan .* -var session_open=false " "$1" && ! grep -q "^TF aws/envs/stg plan" "$1"' _ "$log"
+expect "managed_grafana session, no session: no media key made" bash -c '! grep -q "^MEDIA" "$1"' _ "$log"
+expect "managed_grafana session, no session: the summary and the short one say why" bash -c '
+  grep -qxF "$3" <<<"$1" && grep -qxF "$3" <<<"$2"' _ "$summary" "$short" "$grafana"
+expect "managed_grafana session, no session: a notice says it" has "$out" "::notice::$grafana"
+expect "managed_grafana session, no session: nothing written outside RUNNER_TEMP" not wrote_outside_runner
+run "managed_grafana session, open" plan stg -- FAKE_SESSION=open
+expect "managed_grafana session, session open: root env plans from its state" \
+  bash -c '[ "$1" -eq 0 ] && grep -q "$3" "$2" && ! grep -qF "$5" <<<"$4"' _ "$rc" "$log" "$env_plan" "$summary" "$build"
+printf '%s\n' "$paid" >"$infra/aws/paid-features.json"
 
 # --- open session ----------------------------------------------------------------------------------------------
 run "open session" plan stg -- FAKE_SESSION=open
