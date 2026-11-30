@@ -47,7 +47,7 @@ học duyệt; được duyệt thì nhận secret của environment và token O
 - Trước mỗi lệnh Terraform lấy token mới (audience `sts.amazonaws.com`, sống 5 phút), ghi đè file mode 600 dưới `RUNNER_TEMP`; Terraform
   trong container `TERRAFORM_IMAGE` tự assume role qua `AWS_ROLE_ARN`, `AWS_WEB_IDENTITY_TOKEN_FILE`, không action bên thứ ba.
 - Thứ tự: `init`, `state pull` của `aws/envs/<env>`, rồi `init`, `plan`, `show -json` của `aws/accounts/<env>`, rồi `plan`, `show -json`
-  của `aws/envs/<env>` khi buổi mở.
+  của `aws/envs/<env>`: từ state của nó khi buổi mở, từ state rỗng khi không (mục [Root được plan](#root-được-plan)).
 - `init -lockfile=readonly` và `plan -lock=false`: không ghi state, khoá state hay lock file. Repo mount chỉ đọc; dữ liệu Terraform, file
   plan và tfvars nằm dưới `RUNNER_TEMP`, xoá khi script dừng.
 
@@ -58,7 +58,8 @@ Như `aws/scripts/tf.sh` đặt cho người học: `TF_VAR_account_id`, `TF_VAR
 mode 600, `-var-file` trước `<env>.tfvars`. `media_signing_public_keys` của `aws/envs/<env>` lấy từ state của root đó: khoá công khai
 `aws_cloudfront_public_key.media` của module `media` theo ô, bỏ bản deposed. File `media-signing.auto.tfvars.json` trên máy người học
 không lên CI, nên plan chỉ cho thấy thay đổi của PR, không cho thấy khoá đang xoay mà chưa apply. State có resource mà không có khoá nào
-(apply dở) thì plan của root env đỏ.
+(apply dở) thì plan của root env đỏ. State rỗng (không có buổi) thì không có khoá để lấy: script sinh bằng `openssl` một cặp khoá RSA 2048
+dùng một lần, chỉ khoá công khai vào ô `a` của file đó; khoá riêng chỉ đi qua pipe, không ghi đĩa, không vào log.
 
 ### Root được plan
 
@@ -67,7 +68,25 @@ Với mỗi env của `SVP_TF_PLAN_ENVS`:
 | Root | Khi nào |
 | --- | --- |
 | `aws/accounts/<env>` | luôn: `-var session_open=true` khi buổi mở, `false` khi không, như người học đã apply nó |
-| `aws/envs/<env>` | khi buổi mở: state của nó có ít nhất một resource; không thì tóm tắt ghi "Not planned" |
+| `aws/envs/<env>` | luôn, trừ ngoại lệ dưới đây: buổi mở (state của nó có ít nhất một resource) thì plan từ state đó; không thì plan dựng |
+
+**Plan dựng**: không có buổi thì root env plan từ state rỗng, mọi thay đổi là `create`, cùng `-var-file` như khi buổi mở, khoá media
+dùng một lần (mục [Giá trị của biến](#giá-trị-của-biến)). Mục của root trong tóm tắt mở bằng `No session open: a build from an empty
+state, with a throwaway media signing key.` rồi tới số đếm. Nhờ vậy lỗi lúc plan của root env (data source đọc baseline, validation của
+biến, precondition, quyền đọc của role plan) lộ ngay trên PR giữa các buổi, cả phần riêng của prd (cỡ `prd.tfvars`) chưa buổi nào
+apply. Logic ở hàm `plan` của `ci/terraform-plan.sh`; quyết định:
+[ADR-0088](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0088-ci-plan-empty-state.md).
+
+Ngoại lệ: cờ `managed_grafana` của env là `session` trong `aws/paid-features.json` thì root env không plan khi không có buổi, vì
+workspace Grafana mà data source của nó đọc chỉ có trong buổi. Tóm tắt và notice ghi
+`aws/envs/<env> not planned: no session is open and managed_grafana is session (its workspace exists only in a session)`.
+
+Giới hạn của plan dựng:
+
+- Không thấy lỗi chỉ lộ lúc apply: quota, giá trị API từ chối lúc tạo, xác minh account của CloudFront, tên trùng, thứ tự tạo.
+- Cờ `managed_grafana` là `always` (hay env vắng trong file, mặc định `always`) mà `aws/accounts/<env>` chưa apply với cờ đó: plan dựng
+  đỏ `ParameterNotFound` ở `data.aws_ssm_parameter.grafana_workspace` (`aws/envs/<env>/baseline.tf`), như lượt plan của chính PR đổi cờ;
+  hết khi root account apply.
 
 Root khác không bao giờ plan trong CI; PR đổi chúng thì job `gate` ghi notice và job summary nêu tên, lý do:
 
@@ -75,7 +94,7 @@ Root khác không bao giờ plan trong CI; PR đổi chúng thì job `gate` ghi 
 | --- | --- |
 | `aws/bootstrap`, `aws/org` | management account, không đặt role CI ở đó |
 | `aws/log-archive`, `aws/security`, `aws/baseline`, `aws/backup` | chạy từ management qua `OrganizationAccountAccessRole` |
-| `aws/gitops/<env>` | API EKS chỉ qua tunnel |
+| `aws/gitops/<env>` | API EKS chỉ qua tunnel, cluster chỉ có trong buổi; phủ offline: `make inventory-check`, `make test` |
 | `github/` | cần token admin GitHub |
 
 ### Khi nào bỏ qua

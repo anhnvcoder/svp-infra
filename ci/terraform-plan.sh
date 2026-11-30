@@ -202,7 +202,7 @@ state_facts='{count: ([.resources[]?] | length),
     | .instances[]? | select(.deposed == null) | {key: .index_key, value: .attributes.encoded_key}] | from_entries)}'
 
 plan() {
-  local env_name=$1 upper tfvars_account tfvars_env pulled open id name values v
+  local env_name=$1 upper tfvars_account tfvars_env pulled open id name values v heading grafana line
   [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || {
     echo "ci/terraform-plan.sh plan runs in GitHub Actions alone (job plan of plan.yml, with id-token: write):" \
       "it reaches the AWS account of $env_name with the job's OIDC token, never from a dev machine" >&2
@@ -248,7 +248,8 @@ plan() {
   export TF_VAR_log_archive_account_id=$SVP_AWS_LOG_ACCOUNT_ID
 
   # A session is open when the state of aws/envs/<env> holds a resource: then root account plans with the session's
-  # paid features open, as the learner applied it, and root env plans too. The state is read in a pipe, never kept.
+  # paid features open, as the learner applied it; root env plans from its state, or from an empty one between
+  # sessions. The state is read in a pipe, never kept.
   init "aws/envs/$env_name" "aws/$env_name/terraform.tfstate" "$work/envs"
   pulled=$(tf "aws/envs/$env_name" "$work/envs" state pull | jq -cn "(input? // {}) | $state_facts") ||
     fail "terraform state pull of aws/envs/$env_name"
@@ -261,14 +262,29 @@ plan() {
     jq -e '.keys != {}' <<<"$pulled" >/dev/null ||
       fail "the state of aws/envs/$env_name holds no public key of module.media: root env cannot plan without one"
     (umask 077 && jq '{media_signing_public_keys: .keys}' <<<"$pulled" >"$secret/media-signing.tfvars.json")
-    plan_root "aws/envs/$env_name" "$work/envs" "" -var-file=/run/svp/env.tfvars \
-      -var-file=/run/svp/media-signing.tfvars.json "-var-file=$env_name.tfvars"
+    heading=
   else
-    # shellcheck disable=SC2016 # Markdown code, not a command substitution.
-    printf '### `aws/envs/%s`\n\nNot planned: no session is open (its state holds no resource).\n' "$env_name" |
-      tee -a "$summary" >>"$short"
-    notice "aws/envs/$env_name not planned: no session is open (its state holds no resource)"
+    # Without a session the data sources read the Grafana workspace that only a session's account apply makes.
+    grafana=$(jq -r --arg e "$env_name" '.[$e].managed_grafana // "always"' <"$repo/aws/paid-features.json") ||
+      fail "read managed_grafana of $env_name in aws/paid-features.json"
+    if [ "$grafana" = session ]; then
+      line="aws/envs/$env_name not planned: no session is open and managed_grafana is session"
+      line="$line (its workspace exists only in a session)"
+      # shellcheck disable=SC2016 # Markdown code, not a command substitution.
+      printf '### `aws/envs/%s`\n\n%s\n' "$env_name" "$line" | tee -a "$summary" >>"$short"
+      notice "$line"
+      return 0
+    fi
+    # An empty state holds no media key, and the variable's validation wants one: a throwaway key pair whose
+    # private half lives in this pipe alone, never on disk, in the log or below $secret.
+    (umask 077 && openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 2>/dev/null |
+      openssl pkey -pubout 2>/dev/null |
+      jq -Rs '{media_signing_public_keys: {a: .}}' >"$secret/media-signing.tfvars.json") ||
+      fail "openssl: make a throwaway media signing key"
+    heading='No session open: a build from an empty state, with a throwaway media signing key. '
   fi
+  plan_root "aws/envs/$env_name" "$work/envs" "$heading" -var-file=/run/svp/env.tfvars \
+    -var-file=/run/svp/media-signing.tfvars.json "-var-file=$env_name.tfvars"
 }
 
 case "${1:-} $#" in
