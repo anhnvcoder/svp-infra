@@ -99,28 +99,10 @@ module "backup_vault" {
 }
 
 # On-demand and restore jobs of this account follow its own opt-in. The resource writes the whole map, so it lists
-# every type AWS Backup supports in the region, each on as AWS sets it for an account that starts using AWS Backup.
+# every type AWS Backup supports in the region (aws/backup-resource-types.json, shared with the other roots), each on
+# as AWS sets it for an account that starts using AWS Backup.
 resource "aws_backup_region_settings" "this" {
-  resource_type_opt_in_preference = {
-    "Aurora"                 = true
-    "CloudFormation"         = true
-    "DSQL"                   = true
-    "DocumentDB"             = true
-    "DynamoDB"               = true
-    "EBS"                    = true
-    "EC2"                    = true
-    "EFS"                    = true
-    "EKS"                    = true
-    "FSx"                    = true
-    "Neptune"                = true
-    "RDS"                    = true
-    "Redshift"               = true
-    "Redshift Serverless"    = true
-    "S3"                     = true
-    "SAP HANA on Amazon EC2" = true
-    "Storage Gateway"        = true
-    "VirtualMachine"         = true
-  }
+  resource_type_opt_in_preference = { for t in jsondecode(file("${path.module}/../../backup-resource-types.json")) : t => true }
 }
 
 # Only AWS Backup acting for this account may assume the role: the backup policy names it in every account it covers.

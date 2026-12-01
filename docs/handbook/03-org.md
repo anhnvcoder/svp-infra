@@ -319,9 +319,9 @@ principal trong `organization.tf` có lý do ở comment cạnh nó; thêm dịc
   dạng `key/<id>`: CloudTrail trả dạng đó, ARN alias làm plan không bao giờ sạch. Tên `svp-audit` không đổi: policy bucket và key của
   `aws/log-archive` chỉ cho `aws:SourceArn` của nó.
 - Backup policy chạy plan theo opt-in loại tài nguyên của management, không của account thành viên. `aws_backup_region_settings` ghi đè
-  cả map, nên `backup.tf` liệt kê mọi loại AWS Backup hỗ trợ ở region nhà, tất cả `true` như AWS đặt cho account mới dùng AWS Backup;
-  AWS thêm loại theo thời gian, nên runbook đối chiếu với `describe-region-settings` trước khi áp. Cross-account backup chỉ management
-  bật được và có hiệu lực cho mọi account thành viên.
+  cả map, nên `aws/backup-resource-types.json` (một danh sách cho management và hai account env) liệt kê mọi loại AWS Backup hỗ trợ ở
+  region nhà, tất cả `true` như AWS đặt cho account mới dùng AWS Backup; AWS thêm loại theo thời gian, nên runbook đối chiếu với
+  `describe-region-settings` trước khi áp. Cross-account backup chỉ management bật được và có hiệu lực cho mọi account thành viên.
 - `SvpAdmin` phiên 1 giờ không cắt `apply` dài khi profile có khối `[sso-session …]`: SDK lấy lại credential từ token SSO tới hết phiên
   access portal. `SvpReadOnly` thêm inline đọc log CloudWatch, ba action đọc Inspector và statement `ReadPrometheusWorkspaces`
   (`aps:ListWorkspaces`, `aps:DescribeWorkspace`) mà `ViewOnlyAccess`, `SecurityAudit` thiếu.
