@@ -64,7 +64,8 @@ aws/scripts/session.sh down stg    # bước 20–31
 - **Script hỏi:** sau mỗi plan có file, `up` và `down` in đường dẫn file text và dòng `Plan:`, chờ gõ `yes` (đọc file text trước, như mục
   **Kiểm** của bước đó); trước bước cần API mà tunnel chưa mở thì nhắc mở [Tunnel tới
   API](session-stg-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11) ở terminal thứ hai.
-- **Mong đợi:** `up` kết thúc bằng `ok    every step of up stg (17) is done`; `check` in bảng `PASS`/`FAIL` rồi các dòng `HAND`;
+- **Mong đợi:** `up` kết thúc bằng `ok    every step of up stg (17) is done`; `check` in bảng `PASS`/`FAIL` rồi các dòng `HAND`
+  (bản copy backup chỉ có dòng `PASS`/`FAIL` khi buổi đã chạy bước 17; buổi lõi không bước 17 chỉ có `note`);
   `down` kết thúc sau hai lượt `sweep.sh` sạch. Dòng `HAND` nêu tên mục của trang phép kiểm: chạy mục đó bằng tay.
 - **Bẫy:** bước đỏ dừng lệnh với `FAIL  step <n> is red: …`. Sửa theo nhãn **Bẫy** của bước đó (trang pha của nó), rồi chạy lại đúng lệnh
   `session.sh` đó: nó đọc mốc cuối trong `timeline.tsv` và chạy tiếp từ bước đỏ. Bảng [Thứ tự](#thứ-tự) là chuỗi mà `session.sh` chạy;
@@ -240,10 +241,12 @@ ngay trong lệnh `terraform` của root env; `restore-drill.sh` dựng ARN vaul
 ([`operations.md`](../reference/operations.md#biến-account-và-direnv)).
 
 Thư mục buổi chứa: `timeline.tsv` (mốc UTC: `session-start`, `env-apply-start`, `env-apply-end`, `secrets-written`, `gitops-apply-start`,
-`gitops-apply-end`, `observability-healthy`, `glitchtip-init`, `svp-root-healthy`, `edge-healthy`, `smoke-ok`, `seed-ok`,
-`k6-<n>-start`/`-end`, `backup-undrained`, `backup-drained`, `pre-destroy-*`, `gitops-destroy-*`, `env-destroy-*`, `account-open-applied`,
-`account-close-applied`), `cluster-values.json` (mode 600), `eks-secrets.log`, `svp-cluster-chart/`, các file text của plan,
-`k6-levels.tsv`, `k6-<n>/`, `restore-drill.tsv`, `restore-drill-points.tsv` và các file mẫu `restore-drill-*` của diễn tập.
+`gitops-apply-end`, `observability-healthy`, `glitchtip-init`, `svp-root-healthy`, `edge-healthy`, `ecr-warm-start`, `ecr-warmed`,
+`smoke-ok`, `seed-ok`, `k6-<n>-start`/`-end`/`-error`, `measure-cut`, `measure-end`, `backup-undrained`, `backup-drained`,
+`pre-destroy-*`, `gitops-destroy-*`, `env-destroy-*`, `env-teardown-applied`, `env-import`, `env-state-rm`, `account-open-applied`,
+`account-close-applied`, và `up <n>: …`, `down <n>: …` của `session.sh` mỗi bước xong), `cluster-values.json` (mode 600),
+`eks-secrets.log`, `svp-cluster-chart/`, các file text của plan, `k6-levels.tsv`, `k6-<n>/`, `restore-drill.tsv`,
+`restore-drill-points.tsv` và các file mẫu `restore-drill-*` của diễn tập.
 
 **Mở lại terminal giữa buổi** (terminal đóng, máy khởi động lại): nạp lại biến (direnv đã nạp biến account khi vào repo), với
 `SVP_SESSION_DIR` là **thư mục của buổi đang dở**, không phải thư mục mới. `measure.sh` đọc `cluster-values.json` của nó và tính mốc 3

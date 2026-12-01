@@ -181,10 +181,11 @@ GuardDuty, mỗi region một lần (`ap-southeast-1` và `us-east-1`, nơi nằ
   finding một dòng `note  GuardDuty <region> severity <số> (HIGH from 7, CRITICAL from 9): <loại>, <tiêu đề>`. Dòng của bản copy
   (profile `anhnv-backup-ro`, điều kiện 10 của trang chủ) đứng trước phần security. Lịch backup hằng ngày (18:00 UTC) chạy trong
   buổi, hay buổi đã chạy bước 17: dòng của bản copy đọc như đoạn **Đọc bản copy** của bước 17.
-- **Bẫy:** đường mặc định không chạy bước 17, nên dòng `FAIL  no recovery point in svp-stg-copy created after … (step 17 of the
-  session runbook not done, …)` là đúng như mong đợi: lệnh vẫn đọc phần security, rồi thoát mã 1 vì riêng dòng đó. Dòng `FAIL`
-  khác nêu lệnh `aws` lỗi và profile của nó: sửa nguyên nhân (phiên SSO hết hạn: mục [Mở terminal](session-stg.md#mở-terminal))
-  rồi chạy lại.
+- **Bẫy:** đường mặc định không chạy bước 17, nên `$SVP_SESSION_DIR` không có `restore-drill-points.tsv` (file mà `restore-drill.sh`
+  ghi) và dòng của bản copy là `note  svp-stg-copy: no restore-drill-points.tsv in the session …`, không `FAIL`. Buổi có bước 17
+  mà không recovery point nào của buổi trong vault thì `FAIL  no recovery point in svp-stg-copy created after …` (copy job chưa xong):
+  đợi job xong rồi chạy lại. Dòng `FAIL` khác nêu lệnh `aws` lỗi và profile của nó: sửa nguyên nhân (phiên SSO hết hạn: mục
+  [Mở terminal](session-stg.md#mở-terminal)) rồi chạy lại.
 - **Việc tay:** dán toàn bộ output. Của finding, chỉ mức HIGH, CRITICAL tới email (cả finding phát sinh trong lúc gỡ), qua rule
   `svp-security-guardduty-findings` (dòng chung `svp-security: GuardDuty Finding …` cho finding ở `us-east-1`); mức thấp hơn
   (ngoài `[SAMPLE]`) đối chiếu thời điểm với `timeline.tsv` (diễn tập, đo) rồi xử lý theo mục "Đọc bảng Security Hub định kỳ" của runbook

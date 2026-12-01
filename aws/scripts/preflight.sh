@@ -290,9 +290,14 @@ since_of_session() {
 }
 
 # backup_copy: the recovery points of the session in the copy vault of svp-backup (profile anhnv-backup-ro). No ARN is
-# printed: the key is compared here.
+# printed: the key is compared here. A session that never ran the backup drill (restore-drill.sh writes
+# restore-drill-points.tsv) has no copy to look for.
 backup_copy() {
   local vault=svp-$env-copy k out rows bad
+  if ! printing && [ ! -f "$session/restore-drill-points.tsv" ]; then
+    note "$vault: no restore-drill-points.tsv in the session, the backup drill did not run: no copy to check"
+    return 0
+  fi
   k=$(aws_ backup describe-backup-vault --backup-vault-name "$vault" --query EncryptionKeyArn --output text) ||
     fail "backup describe-backup-vault $vault with profile $profile (profile missing? backup-setup.md steps 1, 2)"
   out=$(aws_ backup list-recovery-points-by-backup-vault --backup-vault-name "$vault" --by-created-after "$since" \

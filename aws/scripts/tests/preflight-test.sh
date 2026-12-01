@@ -287,6 +287,7 @@ mkdir -p "$SVP_SESSION_DIR"
 printf '2026-11-15T01:00:00Z\t1\tstart\n' >"$SVP_SESSION_DIR/timeline.tsv"
 vault_ok() {
   sel_reset
+  : >"$SVP_SESSION_DIR/restore-drill-points.tsv"
   ans backup_describe-backup-vault 'arn:aws:kms:ap-southeast-1:555555555555:key/kvault'
   ans backup_list-recovery-points-by-backup-vault '{"RecoveryPoints": [
     {"ResourceType": "RDS", "Status": "COMPLETED", "CreationDate": "2026-11-15T02:00:00+00:00", "CalculatedLifecycle": {"DeleteAt": "2026-11-22T02:00:00+00:00"}, "EncryptionKeyArn": "arn:aws:kms:ap-southeast-1:555555555555:key/kvault", "RecoveryPointArn": "arn:aws:rds:secret-arn"},
@@ -323,6 +324,14 @@ fails "findings stg: a recovery point under another key" '1 recovery point.s. of
 expect "findings stg: the security findings are still read" grep -q '^note  Security Hub FAILED control' "$out"
 ans backup_list-recovery-points-by-backup-vault '{"RecoveryPoints": []}'
 fails "findings stg: no recovery point in the copy vault" 'no recovery point in svp-stg-copy created after 2026-11-15T01:00:00Z' run findings stg
+# A session without the backup drill has no copy: a note, no vault call, the security findings still read.
+hub_ok
+rm "$SVP_SESSION_DIR/restore-drill-points.tsv"
+expect "findings stg without restore-drill-points.tsv exits 0" run findings stg
+expect "findings stg without restore-drill-points.tsv: a note, no vault call" \
+  sh -c 'grep -q "^note  svp-stg-copy: no restore-drill-points.tsv in the session" "$1" && ! grep -q "backup " "$2"' _ "$out" "$log"
+expect "findings stg without restore-drill-points.tsv: the security findings are still read" \
+  grep -q '^note  Security Hub FAILED control' "$out"
 hub_ok
 rm "$SVP_SESSION_DIR/timeline.tsv"
 fails "findings stg: no timeline.tsv" 'no .*timeline.tsv: the session has not started' run findings stg

@@ -303,10 +303,10 @@ Deployment `svp-data/svp-ops`); một truy vấn tay vào database của service
 
 Loại: `chuẩn ngành`, không cần đổi cờ. Thêm: một lệnh đọc `timeline.tsv`, không tốn tiền.
 
-Từ `env-apply-start` tới `svp-root-healthy` của `timeline.tsv` (phút):
+Từ `env-apply-start` đầu tiên tới `svp-root-healthy` đầu tiên sau nó trong `timeline.tsv` (phút; apply chạy lại sinh mốc lặp):
 
 ```sh
-awk -F '\t' '$3 == "env-apply-start" { s = $2 } $3 == "svp-root-healthy" { e = $2 } END { printf "%.0f min\n", (e - s) / 60 }' "$SVP_SESSION_DIR/timeline.tsv"
+awk -F '\t' '$3 == "env-apply-start" && !s { s = $2 } $3 == "svp-root-healthy" && s && !e { e = $2 } END { printf "%.0f min\n", (e - s) / 60 }' "$SVP_SESSION_DIR/timeline.tsv"
 ```
 
 ### Đo 2: failover RDS Multi-AZ

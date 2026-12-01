@@ -65,6 +65,6 @@ Diễn tập xoá `svp-prd-pitr` cuối bước 18 (`drop_pitr` của `restore-d
 
 - **`FAIL  rds: …` hay `FAIL  s3: …`:** dán dòng `FAIL` cùng bảng `restore-drill.tsv`; cách đọc như
   [stg](session-stg-drills.md#khi-một-bước-đỏ).
-- **`FAIL  no recovery point in svp-prd-copy …` khi đọc bản copy:** bước 17 chưa chạy hay chưa xong; dòng này đúng như mong đợi khi
-  không chạy bước 17.
+- **`FAIL  no recovery point in svp-prd-copy …` khi đọc bản copy:** bước 17 đã ghi `restore-drill-points.tsv` nhưng copy job chưa xong
+  hay lỗi; chờ copy job rồi chạy lại. Không chạy bước 17 thì dòng này là `note`, không `FAIL`.
 - **Hết hạn (60, 75, 30 phút):** bỏ phần còn lại, sang [Kết thúc buổi](session-prd.md#kết-thúc-buổi).
