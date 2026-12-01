@@ -13,27 +13,8 @@ resource "aws_backup_global_settings" "this" {
 }
 
 # The backup policies run their plans with the opt-in of the management account, not of the member account. The
-# resource writes the whole map, so it lists every type AWS Backup supports in the region, each on as AWS sets it for
-# an account that starts using AWS Backup; RDS and S3 are the two the policies select.
+# resource writes the whole map: every type in aws/backup-resource-types.json, shared with the other roots, each on
+# as AWS sets it. RDS and S3 are the two the policies select.
 resource "aws_backup_region_settings" "this" {
-  resource_type_opt_in_preference = {
-    "Aurora"                 = true
-    "CloudFormation"         = true
-    "DSQL"                   = true
-    "DocumentDB"             = true
-    "DynamoDB"               = true
-    "EBS"                    = true
-    "EC2"                    = true
-    "EFS"                    = true
-    "EKS"                    = true
-    "FSx"                    = true
-    "Neptune"                = true
-    "RDS"                    = true
-    "Redshift"               = true
-    "Redshift Serverless"    = true
-    "S3"                     = true
-    "SAP HANA on Amazon EC2" = true
-    "Storage Gateway"        = true
-    "VirtualMachine"         = true
-  }
+  resource_type_opt_in_preference = { for t in jsondecode(file("${path.module}/../backup-resource-types.json")) : t => true }
 }

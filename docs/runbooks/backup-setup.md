@@ -181,8 +181,9 @@ AWS_PROFILE=anhnv-sso terraform output vault_arns
 
 ## Bước (6): `aws/accounts/stg`, `aws/accounts/prd`
 
-Phần backup của account env (`backup.tf`): key `alias/svp-<env>-backup`, vault `svp-<env>`, opt-in loại tài nguyên, role
-`svp-<env>-backup` và bốn managed policy. Cần `TF_VAR_backup_account_id` trong lệnh: key policy chia sẻ key vault cho `svp-backup`.
+Phần backup của account env (`backup.tf`): key `alias/svp-<env>-backup`, vault `svp-<env>`, opt-in loại tài nguyên (danh sách chung
+`aws/backup-resource-types.json`), role `svp-<env>-backup` và bốn managed policy. Cần `TF_VAR_backup_account_id` trong lệnh:
+key policy chia sẻ key vault cho `svp-backup`.
 
 ```sh
 AWS_PROFILE=anhnv-sso aws --no-cli-pager sso login --region us-east-1   # one login per sso_session
@@ -320,13 +321,14 @@ cd aws/org
 
 #### N1b. Đối chiếu opt-in
 
-`backup.tf` ghi cả map opt-in loại tài nguyên của management; AWS thêm loại theo thời gian, nên đọc map hiện tại trước khi apply:
+`aws/backup-resource-types.json` là một danh sách loại tài nguyên cho cả management và hai account env, mỗi loại bật; AWS thêm loại
+theo thời gian, nên đọc map hiện tại trước khi apply:
 
 ```sh
 AWS_PROFILE=anhnv-sso aws --no-cli-pager backup describe-region-settings --region ap-southeast-1 --query 'ResourceTypeOptInPreference' --output json
 ```
 
-- **Kiểm:** mỗi khoá API trả phải có trong `resource_type_opt_in_preference` của `backup.tf`, và ngược lại.
+- **Kiểm:** mỗi khoá API trả phải có trong `aws/backup-resource-types.json`, và ngược lại.
 - **Bẫy:** lệch thì dừng, dán output: danh sách sửa bằng PR trước khi apply.
 
 #### N1c. Tạo account
