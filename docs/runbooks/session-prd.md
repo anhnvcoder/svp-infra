@@ -363,8 +363,8 @@ aws/scripts/preflight.sh findings prd
 ```
 
 Script lọc theo `SVP_AWS_PRD_ACCOUNT_ID`: `findings stg` chạy ở terminal prd thì đọc finding của account stg. Mốc của diễn tập prd cũng
-nằm trong `timeline.tsv` của buổi. Không chạy bước 17 thì dòng `FAIL  no recovery point in svp-prd-copy created after …` đứng trước phần
-security là đúng như mong đợi, như stg.
+nằm trong `timeline.tsv` của buổi. Không chạy bước 17 (không có `restore-drill-points.tsv`) thì phần bản copy in một dòng `note` và
+không đọc vault, như stg; có bước 17 mà không recovery point thì vẫn `FAIL  no recovery point in svp-prd-copy …`.
 
 ### Gỡ, quét sót, trả cờ
 

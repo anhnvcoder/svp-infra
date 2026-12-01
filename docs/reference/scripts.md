@@ -308,7 +308,8 @@ Ba file không chạy riêng: [`lib.sh`](#libsh-profilessh-teststestlibsh) (hàm
   `aws`.
 - **Trong AWS:** chỉ đọc, trừ `quotas <env> request` (gửi yêu cầu tăng quota).
 - **Output đúng:** mỗi phép một dòng `ok`, `FAIL` hay `note`; một `FAIL` không dừng các phép còn lại của `quotas`, `freetier`, `findings`,
-  `promote`. Bản tối thiểu của plugin: [`preflight.sh plugin`](operations.md#preflightsh-plugin).
+  `promote`. `findings` chỉ đọc bản copy backup khi buổi có `restore-drill-points.tsv` (bước 17); không có thì dòng đó là `note`.
+  Bản tối thiểu của plugin: [`preflight.sh plugin`](operations.md#preflightsh-plugin).
 - **Chạy lại:** an toàn.
 - **Test:** `preflight-test.sh`.
 
