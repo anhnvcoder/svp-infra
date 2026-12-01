@@ -6,7 +6,8 @@
 
 Chương này gom các cách svp giữ hoá đơn AWS nhỏ. Lab không chạy liên tục: env stg, prd chỉ có trong một buổi vài giờ, còn phần sống lâu
 (tổ chức, log, phát hiện, state, registry, backup) tính tiền cả tháng không ai dùng. Vì thế chi phí có hai phần, phí giữ giữa các buổi và
-phí của mỗi buổi, và mỗi phần có chốt riêng.
+phí của mỗi buổi, và mỗi phần có chốt riêng. Theo ước của bảng [Chi phí](#chi-phí): phí giữ khoảng 31 USD mỗi tháng (khoảng 39 USD
+ở tháng thứ sáu, khi image ở ECR tích lũy), một buổi stg 4 giờ khoảng 11 USD, một buổi prd khoảng 52–57 USD.
 
 Bốn chốt chạy ở bốn thời điểm. Trước khi merge, Infracost đăng giá tháng của thay đổi lên PR. Giữa các buổi, một file cờ chọn giá trị rẻ
 nhất cho các dịch vụ tốn tiền mà hệ thống không cần để chạy. Trong buổi, env dựng rồi gỡ trong tối đa 4 giờ và kết thúc bằng hai lượt
@@ -48,7 +49,7 @@ vào hoá đơn gộp, hoá đơn tới chốt báo tiền rồi tới email), n
 | `paid_feature`, `session_features` | `aws/scripts/lib.sh` | Script buổi đọc cùng file bằng `jq` |
 | `tf.sh <env> account plan --open`, `--close` | `aws/scripts/tf.sh` | Mở, đóng phần của cờ `session` quanh root env |
 | `session.sh`, `sweep.sh` | `aws/scripts/` | Thứ tự một buổi; liệt kê đồ còn lại sau destroy |
-| Budget `svp-monthly`, `svp-<env>-monthly` | management (`aws/bootstrap`), mỗi account env (`aws/accounts/<env>`) | Email ở 50, 80, 100 % thực tế và 100 % dự báo |
+| Budget `svp-monthly`, `svp-<env>-monthly` | management (`aws/bootstrap`), mỗi account env (`aws/accounts/<env>`) | Email ở các ngưỡng thực tế và dự báo của [`local.budget_alerts`](../../aws/bootstrap/budget.tf) (ví dụ 100 % dự báo) |
 | Monitor `svp-services`, subscription `svp-daily` | management (`aws/bootstrap`) | Email tóm tắt bất thường mỗi ngày |
 | `cost.yml`, `infracost.yml` | GitHub Actions | Giá tháng của base và PR theo mỗi project, đăng comment |
 
@@ -117,9 +118,9 @@ tắt.
   - Email `svp-daily` có một bất thường của Amazon EC2: node hay NAT sống qua đêm.
   - Một dịch vụ chưa từng dùng bắt đầu tính tiền sau khi ai đó bật nó trên console.
 - **Ở svp:** budget `svp-monthly` ở management (không filter, nên tính hoá đơn gộp của tổ chức) và `svp-<env>-monthly` ở mỗi account env;
-  ngưỡng ở `local.budget_alerts`; monitor `svp-services` và subscription `svp-daily` ở management, ngưỡng ở `cost.tf`; hạn mức và email
-  ở `*.auto.tfvars`, không commit. Chi tiết: chương [01. Bootstrap](01-bootstrap.md#aws-budgets); budget env ở chương [08.
-  Account](08-accounts.md).
+  ngưỡng ở [`local.budget_alerts`](../../aws/bootstrap/budget.tf); monitor `svp-services` và subscription `svp-daily` ở management,
+  ngưỡng ở `cost.tf`; hạn mức và email ở `*.auto.tfvars`, không commit. Chi tiết: chương
+  [01. Bootstrap](01-bootstrap.md#aws-budgets); budget env ở chương [08. Account](08-accounts.md).
 - **Phí theo:** budget không có action không tính phí; Cost Anomaly Detection không tính phí.
 - **Cố ý tắt:** budget action (gắn policy chặn, dừng instance): email đủ cho một người tự gỡ; action dừng tài nguyên giữa buổi khó đoán
   hơn cái nó cứu.
@@ -182,7 +183,7 @@ Spot, cờ `off`; prd: giá trị production (cờ `always`).
 | CloudWatch Logs và alarm | Log OTLP, log control plane, broker, RDS; flow log; alarm dịch vụ managed | 0,55–0,75 | 0,01 | chưa đo | 2,09–2,29 | chưa đo | 0,25 (alarm DNSSEC 0,20, query log, lưu < 0,05) | GB nạp 0,70, GB-tháng 0,03; vended log GB 0,35 và 0,049 Parquet; alarm-tháng 0,10. stg: log 0,35 + flow log 0,2–0,4; prd: 0,35 + 1,40 + broker 0,14 + flow log 0,2–0,4 | ADR-0063 phụ lục §12; ADR-0048 phụ lục O₀; ADR-0053 phụ lục §16; ADR-0060 phụ lục §12; ADR-0061 phụ lục §13 |
 | X-Ray (Transaction Search) | Span của trace | 0,35 | 0 (Transaction Search ghi span vào CloudWatch Logs, tính ở dòng CloudWatch) | chưa đo | 0,35 | chưa đo | trong dòng AMP | GB span 0,35; ~1 GB mỗi buổi | ADR-0063 phụ lục §12 |
 | S3 | Bucket `uploads`, `media`; Log Archive; state; log CloudFront | 0,003 | chưa đo | chưa đo | 0,01 | chưa đo | 1,19 | GB-tháng 0,025; PUT, LIST 0,005 mỗi 1 000. Giữ: Log Archive 1,1 + log trail 0,03 + state < 0,01 + log CloudFront < 0,05 | ADR-0066 phụ lục "Mỗi buổi"; ADR-0060 phụ lục §12; ADR-0048 phụ lục R; ADR-0061 phụ lục §13 |
-| KMS | Key CMK theo dữ liệu: 18 key sống giữa buổi (state ×3, CloudTrail cũ, log archive ×2, EBS ×2, backup ×3, ECR ×2, observability ×2, DNSSEC, SNS alarm ×2), 12 sau khi gỡ sáu key EBS, ECR, observability không còn mã hoá gì (ADR-0087) và 5 key mỗi root env (MSK, RDS, `uploads`, alarm, EKS) | 0,03 | ~0 (key tính ở phí giữ) | 5,0 | 0,03 | 5,0 | 18,3 | key-tháng 1,00, tính theo giờ; request 0,03 mỗi 10 000 (20 000 đầu miễn phí); giữ: 18 + 0,3 request | ADR-0078 phụ lục "Xét lại"; ADR-0060, 0061, 0062, 0063, 0067 phụ lục; ADR-0048 phụ lục R |
+| KMS | Key CMK theo dữ liệu: các key sống giữa buổi (state, CloudTrail, log archive, EBS, backup, ECR, observability, DNSSEC, SNS alarm) đếm ở [inventory](../reference/inventory.md), trong đó key EBS, ECR, observability không còn mã hoá gì (ADR-0087 §2), và 5 key mỗi root env (MSK, RDS, `uploads`, alarm, EKS) | 0,03 | ~0 (key tính ở phí giữ) | 5,0 | 0,03 | 5,0 | 18,3 | key-tháng 1,00, tính theo giờ; request 0,03 mỗi 10 000 (20 000 đầu miễn phí); giữ: 1,00 mỗi key sống giữa buổi + 0,3 request | ADR-0078 phụ lục "Xét lại"; ADR-0060, 0061, 0062, 0063, 0067 phụ lục; ADR-0048 phụ lục R |
 | Route 53 | Hosted zone của tổ chức và hai env; ký DNSSEC prd | 0 | chưa đo | — | 0 | — | 1,55 | zone-tháng 0,50 ×3; truy vấn alias 0; `Sign` 0,15 mỗi 10 000 (< 0,05) | ADR-0048 phụ lục R; ADR-0061 phụ lục §13 |
 | ECR | Image phát hành và cache image bên thứ ba | 0 | 0,02 | — | 0 | — | 1,8 (tháng 6: 9,8) | GB-tháng 0,10; giữ: cache ~5 GB mỗi account 1,00 + repo phát hành 0,8 | ADR-0062 phụ lục §11 |
 | Secrets Manager | Secret của MSK, Valkey, RDS, ký media; secret cache ECR | 0,02 | 0,10 | 3,6 (secret khác của stg: chưa đo) | 0,05 | 8,0 | 1,6 | secret-tháng 0,40; stg 9, prd 20 (+ ký media 0,002 mỗi buổi); giữ: 4 secret cache | ADR-0053 phụ lục "Chi phí"; ADR-0048 phụ lục H₀; ADR-0062 phụ lục §11; ADR-0078 phụ lục "Buổi prd" |
@@ -227,10 +228,10 @@ Phép kiểm cộng, mỗi cột với tổng sẵn có của trang (các bảng
 | --- | --- | --- | --- | --- |
 | `aws/bootstrap` | key `alias/svp-tfstate`, bucket state, budget `svp-monthly`, Cost Anomaly Detection | key-tháng, GB-tháng | key 1; budget, Cost Anomaly Detection 0; bucket < 0,01 | ADR-0078 phụ lục "Xét lại", dòng "Mọi KMS CMK", "Budget, Cost Anomaly Detection"; ADR-0048 phụ lục bảng R |
 | `github` | cài đặt GitHub, không tài nguyên AWS | — | 0 | code của root `github/` (provider `integrations/github`) |
-| `aws/org` | trail `svp-audit`; SCP, RCP, tag policy, Backup policy; key `alias/svp-cloudtrail` cũ tới khi gỡ | event, key-tháng | trail ~0; policy 0; key cũ 1 | ADR-0078 phụ lục "Xét lại"; ADR-0048 phụ lục bảng R |
+| `aws/org` | trail `svp-audit`; SCP, RCP, tag policy, Backup policy; key `alias/svp-cloudtrail` của bucket Object Lock | event, key-tháng | trail ~0; policy 0; key 1 | ADR-0078 phụ lục "Xét lại"; ADR-0048 phụ lục bảng R |
 | `aws/log-archive` | bucket log của tổ chức; key `alias/svp-log-archive` ở hai region | GB-tháng, request, key-tháng | bucket ~1,1 cả tổ chức; 1 mỗi key | ADR-0060 phụ lục §12 "Ước lúc không buổi" (dòng S3 Log Archive, KMS) |
 | `aws/security` | Security Hub CSPM của `svp-security`; GuardDuty mọi account; key của topic cảnh báo | check, event, key-tháng | Security Hub ~1,8; GuardDuty ~2,4 cho năm account, `svp-backup` thêm ~0,05; key 1 | ADR-0078 §2; ADR-0060 phụ lục §12 "Ước lúc không buổi"; ADR-0078 phụ lục "Tháng không buổi" |
-| `aws/baseline` | recorder Config của `svp-security`; CMK EBS của stg, prd, không còn là key mặc định, tới khi gỡ | configuration item, key-tháng | Config ~0,3; 1 mỗi key | ADR-0078 §2; ADR-0078 phụ lục "Xét lại", dòng "Baseline account" |
+| `aws/baseline` | recorder Config của `svp-security`; CMK EBS của stg, prd (không là key mặc định của EC2) | configuration item, key-tháng | Config ~0,3; 1 mỗi key | ADR-0078 §2; ADR-0078 phụ lục "Xét lại", dòng "Baseline account" |
 | `aws/backup` | key `svp-backup-copy`, bản copy của stg, prd, item Config của recovery point | key-tháng, GB-tháng | key 1; bản copy prd 1,25, stg 0,07; item 0,09 khi cờ `config_recording` `always`, 0 khi `off` | ADR-0067 phụ lục "Chi phí", "Sống giữa buổi" |
 | `aws/accounts/<env>` | key state, hosted zone, budget env; registry; observability; key vault backup; prd thêm DNSSEC, alarm DNSSEC | key-tháng, zone-tháng, GB-tháng, user AMG | mỗi env: key state 1, zone 0,50, key vault 1; registry hai env ~5,7 (tháng 1) tới ~14 (tháng 6); observability hai env: key 2, lưu trữ < 0,3; AMG 0 với `off` (9 mỗi env khi `always`); edge prd ~2,4 | ADR-0048 phụ lục bảng R; ADR-0062 phụ lục §11 "Lúc không buổi"; ADR-0063 phụ lục §12 "Phần này, tháng không buổi"; ADR-0067 phụ lục; ADR-0061 phụ lục §13 "Lúc không buổi" |
 | `aws/envs/<env>` | không: gỡ cùng buổi; KMS key chờ xoá | — | 0 | ADR-0048 phụ lục bảng R; ADR-0071 phụ lục "Không cờ" |
@@ -260,9 +261,9 @@ lục chi phí mà hai bảng đó trích (ADR-0048, 0053, 0060, 0061, 0062, 006
 **Đo và ước ở stg, tháng 11/2026.** Buổi stg 24/11 đo được 5,46 USD theo cột dịch vụ (không gồm KMS), ước của bảng là ~11,3–11,6 cho
 một buổi 4 giờ. Buổi đo ngắn hơn 4 giờ: MSK chạy khoảng 3 giờ (1,57 ÷ 0,513 mỗi giờ), nên phần theo giờ thấp hơn ước.
 Tải nhẹ, nên các khoản theo dùng thấp hơn ước. AMP bằng 0 vì 40 triệu mẫu đầu miễn phí tính chung cho cả tổ chức.
-GuardDuty và Security Hub đang dùng thử 30 ngày, nên phí giữ đo được (0,68 mỗi ngày) thấp hơn ước; sáu key cũ của
-[ADR-0087](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0087-kms-key-consolidation.md) vẫn còn tính
-trong số đo tới khi gỡ. Cộng các dòng dịch vụ của buổi (5,46, không gồm KMS) khớp tổng account stg ngày 24/11 trừ nền
+GuardDuty và Security Hub đang dùng thử 30 ngày, nên phí giữ đo được (0,68 mỗi ngày) thấp hơn ước; sáu key EBS, ECR, observability của
+[ADR-0087](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0087-kms-key-consolidation.md) không còn mã hoá gì nhưng
+nằm trong số đo. Cộng các dòng dịch vụ của buổi (5,46, không gồm KMS) khớp tổng account stg ngày 24/11 trừ nền
 (5,67 − 0,20 = 5,47) chỉ xấp xỉ: 5,67 còn thuế và phần key của stg. KMS không đưa vào cột buổi: dòng KMS 0,43 của
 Cost Explorer gộp key của stg và prd, phần lớn là tiền key giữ của hai account (~0,2 mỗi account mỗi ngày), nên tính ở
 phí giữ.
@@ -297,7 +298,7 @@ nhân 730, cộng khoản theo tháng. Bảng trả lời vì sao env chỉ số
 | Muốn xem | Account | Region | Vào đâu | Trạng thái mong đợi |
 | --- | --- | --- | --- | --- |
 | Chi phí theo dịch vụ, theo env | management | toàn cục | Billing and Cost Management → Cost Explorer, nhóm theo Service hay tag `Env` | Ngày có buổi cao hơn hẳn; ngày không buổi chỉ còn các khoản của bảng phí giữ |
-| Budget của tổ chức | management | toàn cục | Billing and Cost Management → Budgets → `svp-monthly` | Bốn cảnh báo; thực tế dưới hạn mức |
+| Budget của tổ chức | management | toàn cục | Billing and Cost Management → Budgets → `svp-monthly` | Một cảnh báo cho mỗi ngưỡng của [`local.budget_alerts`](../../aws/bootstrap/budget.tf); thực tế dưới hạn mức |
 | Budget của env | `svp-stg`, `svp-prd` | toàn cục | Budgets → `svp-<env>-monthly` | Dự báo dưới 100 % khi không buổi nào mở |
 | Bất thường | management | toàn cục | Cost Anomaly Detection → Monitors `svp-services` | Subscription `svp-daily`, không bất thường mở sau ngày không buổi |
 | Cờ `security_hub` đang áp | `svp-security` | `ap-southeast-1` | Security Hub CSPM → Configuration, thẻ Policies | Account `off` gắn `svp-security-off`, còn lại theo `svp-security-standards` |
@@ -381,7 +382,8 @@ có `always` và `off`. AMG tính mỗi user mỗi workspace mỗi tháng, nên 
   giữa buổi. `tf.sh` từ chối `env plan` khi env có cờ `session` mà bước mở chưa áp, và từ chối `--close` khi root env còn đứng.
 - Workspace AMG không tra được theo tên, nên module `observability` ghi id vào SSM parameter `/svp/<env>/grafana-workspace-id`; root env
   đọc nó khi cờ khác `off` và dừng plan khi không có.
-- Account đã đóng (`SUSPENDED`) không có id trong tổ chức, nên cờ đặt cho nó không đổi gì ở `aws/security`.
+- `aws/security` chỉ đổi khoá thành id cho account `ACTIVE`: account đã đóng (`SUSPENDED`) không có khoá, nên cờ đặt cho nó không đổi
+  gì.
 - Test `make test DIRS=aws/modules/paid-features` chạy mỗi giá trị của mỗi cờ, giá trị của file và mỗi luật `validation`; `make test`
   chỉ mount thư mục module nên test chép lại giá trị của file.
 

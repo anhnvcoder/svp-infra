@@ -1,6 +1,6 @@
 # Former default key of new EBS volumes of svp-stg and svp-prd in the home region; EC2 now uses aws/ebs there too.
-# The keys stay until no volume or snapshot is encrypted with them: deleting one makes those unreadable. The key policy
-# is that of aws/ebs: any principal of the account may use it through EC2 of the home region.
+# prevent_destroy keeps them until the consolidation runbook finds no volume or snapshot encrypted with them. The key
+# policy is that of aws/ebs: any principal of the account may use it through EC2 of the home region.
 # Design notes: docs/handbook/06-baseline.md.
 
 locals {

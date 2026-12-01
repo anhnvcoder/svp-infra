@@ -218,10 +218,10 @@ for n in sts secretsmanager logs api.ecr "$ecr" aps-workspaces aps xray ssm ec2 
 done
 ```
 
-Mong: CIDR của VPC; 15 dòng của ADR-0064 §1 (`com.amazonaws.ap-southeast-1.sts`, `eks-auth`, `secretsmanager`, `logs`, `ssm`,
-`ssmmessages`, `ec2messages`, `ecr.api`, `ecr.dkr`, `ec2`, `elasticloadbalancing`, `aps-workspaces`, `aps`, `xray`, `sqs`) cộng
-`guardduty-data`, mỗi dòng `available True 1` (prd `3`); mỗi tên in ít nhất một IP trong CIDR đó, không IP công khai (`nslookup` của
-BusyBox trong container `valkey` của `svp-ops`). Tên ra IP công khai: private DNS của endpoint đó chưa bật hay endpoint thiếu: dán output.
+Mong: CIDR của VPC; một dòng cho mỗi dịch vụ của `local.interface_endpoint_services`
+([`aws/modules/network/main.tf`](../../aws/modules/network/main.tf), gồm cả `mediaconvert`), mỗi dòng `available True 1`
+(prd `3`), cộng `guardduty-data` `available True` với số subnet private (stg `2`, prd `3`); mỗi tên in ít nhất một IP trong CIDR
+đó, không IP công khai (`nslookup` của BusyBox trong container `valkey` của `svp-ops`). Tên ra IP công khai: private DNS của endpoint đó chưa bật hay endpoint thiếu: dán output.
 Rồi Kyverno, External Secrets và Pod Identity:
 
 ```sh

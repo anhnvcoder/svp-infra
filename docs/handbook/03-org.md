@@ -46,7 +46,7 @@ OU `Prod` chỉ thêm cho `svp-prd`. SCP và RCP không áp lên management acco
 | --- | --- | --- |
 | Tổ chức (feature set `ALL`) | management | Bật loại policy, trusted access của dịch vụ, chỉ định delegated admin |
 | OU `Security`, `Workloads/Prod`, `Workloads/NonProd` | cây tổ chức | Nhóm account theo việc; nơi gắn policy riêng của prd và Backup policy |
-| Năm account thành viên | OU tương ứng | Log Archive, Security Tooling, Backup, stg, prd của AWS Security Reference Architecture |
+| Account thành viên | OU tương ứng | Log Archive, Security Tooling, Backup, stg, prd của AWS Security Reference Architecture |
 | Policy `svp-*` (module `org-policies`) | root, OU `Prod`, OU `NonProd` | SCP, RCP, declarative EC2, tag policy, Backup policy |
 | Delegated admin `svp-security` | tổ chức | Account giữ dịch vụ phát hiện cho cả tổ chức (chương [05. Bảo mật](05-security.md)) |
 | Identity Center: permission set `Svp*`, nhóm `svp-platform-*` | management, `sso_region` | Đăng nhập người học vào account thành viên |
@@ -111,10 +111,10 @@ Ba giới hạn cần nhớ: SCP và RCP không áp lên management account và 
   - `MoveAccount` chuyển `svp-stg` sang OU `NonProd` tại chỗ, account không bị tạo lại.
   - `EnableAWSServiceAccess` cho `cloudtrail.amazonaws.com` để trail của management ghi được cho mọi account.
   - `RegisterDelegatedAdministrator` giao Config, Access Analyzer cho `svp-security`.
-- **Ở svp:** tổ chức có sẵn (nhận quản bằng import), feature set `ALL`; OU `Security`, `Workloads` với hai OU con `Prod`, `NonProd`; năm
-  account `close_on_deletion = false`, `prevent_destroy`. Trusted access ở `aws_service_access_principals`, loại policy ở
-  `enabled_policy_types` của `organization.tf`; delegated admin ở `delegated-admins.tf`. Liên hệ `SECURITY` của mọi account
-  (`contacts.tf`, CIS 1.2).
+- **Ở svp:** tổ chức có sẵn (nhận quản bằng import), feature set `ALL`; OU `Security`, `Workloads` với hai OU con `Prod`, `NonProd`;
+  mọi account thành viên `close_on_deletion = false`, `prevent_destroy`. Trusted access ở `aws_service_access_principals`, loại
+  policy ở `enabled_policy_types` của `organization.tf`; delegated admin ở `delegated-admins.tf`. Liên hệ `SECURITY` của mọi
+  account (`contacts.tf`, CIS 1.2).
 - **Phí theo:** không tính phí.
 
 ### Service control policy (SCP)
@@ -144,7 +144,7 @@ Ba giới hạn cần nhớ: SCP và RCP không áp lên management account và 
 - **Làm gì:** đặt mức trần quyền trên tài nguyên của account thành viên, xét mọi principal gọi tới, kể cả principal ngoài tổ chức. Ví dụ
   đời thực:
   - `s3:GetObject` từ account ngoài tổ chức bị từ chối dù bucket policy cho phép.
-  - Một dịch vụ AWS hành động thay tài nguyên ngoài tổ chức (`aws:SourceOrgID` khác) bị từ chối ở KMS, S3, SQS, Secrets Manager.
+  - Một dịch vụ AWS hành động thay tài nguyên ngoài tổ chức (`aws:SourceOrgID` khác) bị từ chối ở S3, SQS, KMS, Secrets Manager, STS.
   - Request không TLS tới S3, SQS, KMS, Secrets Manager, STS bị từ chối.
 - **Ở svp:** một RCP `svp-data-perimeter` gắn root, theo mẫu identity perimeter của AWS, không ngoại lệ riêng; `RCPFullAWSAccess` của AWS
   vẫn gắn. Đăng nhập liên kết (`AssumeRoleWithSAML`, `AssumeRoleWithWebIdentity`) và `sts:AssumeRoot` không nằm trong statement principal.
@@ -194,7 +194,8 @@ Ba giới hạn cần nhớ: SCP và RCP không áp lên management account và 
 - **Ở svp:** organization instance ở `sso_region`; permission set `SvpAdmin` (stg, prd, phiên 1 giờ), `SvpReadOnly` (stg, prd,
   `svp-security`, `svp-backup`), `SvpLogReader` (`svp-log-archive`, `ViewOnlyAccess` và đọc object log); nhóm `svp-platform-admins`,
   `svp-platform-viewers` cho Grafana của env (Argo CD không dùng SSO), không thành viên trong code. Quyền đủ ở
-  `identity-center.tf`; profile ở `aws/scripts/profiles.sh`.
+  `identity-center.tf`; bảng profile ở `aws/scripts/profiles.sh`, `aws/scripts/sso-profiles.sh write` ghi chúng vào config
+  của AWS CLI.
 - **Phí theo:** không tính phí.
 - **Cố ý tắt:** permission set của chính management không quản ở đây: đó là gốc tin cậy người học tạo tay.
 
@@ -215,9 +216,9 @@ Ba giới hạn cần nhớ: SCP và RCP không áp lên management account và 
   - Lời gọi `iam:CreateUser` bị từ chối ở bước 1 của kịch bản, với `errorCode` `AccessDenied`.
   - `PutObject` vào bucket upload của prd (data event).
   - Digest file cho phép kiểm log file không bị sửa sau khi giao (`validate-logs`).
-- **Ở svp:** trail `svp-audit`, đa region, log file validation; ba advanced event selector: `management` (đọc và ghi), `prd-uploads` (đọc
-  và ghi object), `prd-media-writes` (chỉ ghi). Giao về bucket `svp-cloudtrail-<log>-ap-southeast-1` của `svp-log-archive`, mã hoá bằng key
-  `alias/svp-log-archive` (chương [04. Log Archive](04-log-archive.md)).
+- **Ở svp:** trail `svp-audit`, đa region, log file validation; advanced event selector `management` (đọc và ghi),
+  `prd-uploads` (đọc và ghi object), `prd-media-writes` (chỉ ghi). Giao về bucket `svp-cloudtrail-<log>-ap-southeast-1` của
+  `svp-log-archive`, mã hoá bằng key `alias/svp-log-archive` (chương [04. Log Archive](04-log-archive.md)).
 - **Phí theo:** bản sao đầu tiên của management event không tính phí; data event tính theo số event.
 - **Cố ý tắt:** data event của bucket stg (không có dữ liệu người dùng thật), lượt đọc media của prd (người xem qua CloudFront).
 
@@ -227,7 +228,7 @@ Ba giới hạn cần nhớ: SCP và RCP không áp lên management account và 
 | --- | --- | --- | --- | --- |
 | SCP, RCP, tag policy, Backup policy | — | 0 | 0 | ADR-0078 phụ lục, dòng "SCP, RCP, tag policy, backup policy" |
 | Trail `svp-audit`, data event prd | event | ~0 (bản đầu miễn phí) | ~0 mỗi buổi | ADR-0078 phụ lục, dòng "CloudTrail org trail" |
-| KMS key `alias/svp-cloudtrail` cũ | key-tháng | 1 USD mỗi tháng tới khi gỡ | như giữa buổi | ADR-0078 phụ lục, dòng "Mọi KMS CMK" |
+| KMS key `alias/svp-cloudtrail` của bucket trail ở management (chỉ đọc, giữ tới hết Object Lock) | key-tháng | 1 USD mỗi tháng tới khi gỡ | như giữa buổi | ADR-0078 phụ lục, dòng "Mọi KMS CMK" |
 | Organizations, Identity Center, root tập trung, liên hệ | — | 0 | 0 | trang giá của dịch vụ |
 
 Trail chỉ là bản sao miễn phí khi tổ chức không có trail management event nào khác. Phí của dịch vụ mà delegated admin bật ở chương 05;
@@ -239,7 +240,7 @@ bản copy backup ở chương 07; tổng ở chương [15. Chi phí](15-cost.md
 
 | Muốn xem | Account | Region | Vào đâu | Trạng thái mong đợi |
 | --- | --- | --- | --- | --- |
-| Cây account | management | `us-east-1` | Organizations → AWS accounts | Năm account `svp-*` ở OU như sơ đồ; account demo cũ `SUSPENDED` ở OU ngoài code |
+| Cây account | management | `us-east-1` | Organizations → AWS accounts | Account `svp-*` ở OU như sơ đồ; account demo cũ `SUSPENDED` ở OU ngoài code |
 | Policy gắn root | management | `us-east-1` | Organizations → Root → Policies | `FullAWSAccess`, `RCPFullAWSAccess` và các `svp-*` của root |
 | Trusted access, delegated admin | management | `us-east-1` | Organizations → Services | Dịch vụ của `organization.tf` `Access enabled`; `svp-security` là admin |
 | Permission set, gán | management | `sso_region` | IAM Identity Center → AWS accounts | `SvpAdmin`, `SvpReadOnly`, `SvpLogReader` ở đúng account |
@@ -323,7 +324,7 @@ principal trong `organization.tf` có lý do ở comment cạnh nó; thêm dịc
   region nhà, tất cả `true` như AWS đặt cho account mới dùng AWS Backup; AWS thêm loại theo thời gian, nên runbook đối chiếu với
   `describe-region-settings` trước khi áp. Cross-account backup chỉ management bật được và có hiệu lực cho mọi account thành viên.
 - `SvpAdmin` phiên 1 giờ không cắt `apply` dài khi profile có khối `[sso-session …]`: SDK lấy lại credential từ token SSO tới hết phiên
-  access portal. `SvpReadOnly` thêm inline đọc log CloudWatch, ba action đọc Inspector và statement `ReadPrometheusWorkspaces`
+  access portal. `SvpReadOnly` thêm inline đọc log CloudWatch, statement `ReadInspector` và statement `ReadPrometheusWorkspaces`
   (`aps:ListWorkspaces`, `aps:DescribeWorkspace`) mà `ViewOnlyAccess`, `SecurityAudit` thiếu.
 - Statement `ProtectInspector` chặn `inspector2:Enable`, `Disable` trừ request có `aws:ViaAWSService` `true`: nút "Get started" ở console
   của account thành viên bật Inspector tính tiền, ngoài Terraform. Hai đường Terraform vẫn qua. `aws/accounts/<env>` (module `registry`)
@@ -337,9 +338,9 @@ principal trong `organization.tf` có lý do ở comment cạnh nó; thêm dịc
   mỗi dịch vụ tính tiền cho cả account khi đã bật, Shield Advanced còn cam kết một năm phí tháng. `ProtectAccessAnalyzer` chặn cả
   `CreateAnalyzer`: analyzer truy cập không dùng tính tiền theo role, user mà API không có khoá điều kiện theo loại analyzer.
 - `NotAction` của `svp-deny-other-regions` là danh sách Region deny của Control Tower
-  ([nguồn](https://docs.aws.amazon.com/controltower/latest/controlreference/primary-region-deny-policy.html)) cộng chín action `events:`
+  ([nguồn](https://docs.aws.amazon.com/controltower/latest/controlreference/primary-region-deny-policy.html)) cộng các action `events:`
   của `root_signin_rule_actions` (rule root sign-in ở `us-east-2`, `us-west-2`); AWS thêm dịch vụ toàn cục thì cập nhật phần Control Tower
-  từ trang đó và giữ chín action `events:` này. Cỡ và số policy mỗi đích theo quota của Organizations; test của module kiểm.
+  từ trang đó và giữ các action `events:` đó. Cỡ và số policy mỗi đích theo quota của Organizations; test của module kiểm.
 - **Rủi ro chấp nhận:** rule root sign-in ở `us-east-2`, `us-west-2` không có rule báo khi bị sửa hay xoá, giống account management. Chỉ
   `OrganizationAccountAccessRole` sửa được chúng (SCP `protect-baseline`), và chính đăng nhập root vẫn được báo.
 - OU `Production`, `Development` cũ chứa hai account demo đã đóng (`SUSPENDED`), nằm ngoài Terraform; AWS gỡ hẳn account đóng sau 90 ngày,

@@ -1,6 +1,6 @@
-# No repository is encrypted with this key any more (AES256 instead). It stays until no repository the pull through
-# cache made before the switch uses it: deleting the key would make their images unreadable. Default key policy: the
-# account administers and uses it through IAM, no other account or "*".
+# No repository is encrypted with this key any more (AES256 instead). prevent_destroy keeps the key until the
+# consolidation runbook has deleted every repository it encrypted and a reviewed change removes the block. Default key
+# policy: the account administers and uses it through IAM, no other account or "*".
 data "aws_iam_policy_document" "ecr_key" {
   statement {
     sid       = "EnableIamUserPermissions"

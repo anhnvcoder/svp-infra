@@ -161,7 +161,7 @@ AWS_PROFILE=anhnv-stg kubectl --context svp-stg get nodes
 | --- | --- | --- | --- | --- |
 | NAT gateway | giờ mỗi NAT, GB xử lý | 0 | 0,059 USD/giờ mỗi NAT (stg 1, prd 3); 0,059 USD/GB; prd ~15 GB mỗi buổi | ADR-0064 phụ lục §7; ADR-0048 phụ lục H₀, O₀ |
 | IPv4 công khai (EIP của NAT) | IP-giờ | 0 | 0,005 USD/IP-giờ | ADR-0048 phụ lục H₀ |
-| Interface endpoint | giờ mỗi AZ, GB | 0 | ~0,75 USD mỗi buổi stg, ~2,3 USD mỗi buổi prd | ADR-0064 phụ lục §7 "Thêm mỗi buổi" |
+| Interface endpoint | giờ mỗi AZ, GB | 0 | 0,013 USD/giờ mỗi endpoint mỗi AZ, 0,01 USD/GB; 16 dịch vụ ở `interface_endpoint_az_count` AZ cộng `guardduty-data` ở mọi subnet private, × 4 giờ: stg ~0,94, prd ~2,65 USD mỗi buổi | ADR-0064 phụ lục §7; [`local.interface_endpoint_services`](../../aws/modules/network/main.tf), endpoint `guardduty_data` cùng file |
 | S3 gateway endpoint | — | 0 | 0 | ADR-0064 phụ lục §7 |
 | Flow log | GB giao S3 | lưu trữ ở Log Archive, không có số đo riêng | 0,2–0,4 USD mỗi buổi | ADR-0060 phụ lục §12 |
 | Bastion `t4g.nano` | giờ | 0 | 0,0053 USD/giờ | ADR-0048 phụ lục H₀ |
@@ -185,10 +185,14 @@ Tổng một buổi của cả env (EKS, dữ liệu, edge cộng lại) ở ch�
 | Bastion | env | `ap-southeast-1` | Systems Manager → Fleet Manager | `svp-<env>-ssm-bastion` `Online` |
 | Ai đã mở tunnel | env | `ap-southeast-1` | Systems Manager → Session Manager → Session history | Mỗi phiên một dòng, owner là role SSO |
 
-Bảng trên là trạng thái mà code khai báo. Runbook buổi dựng root này, mở tunnel và chạy lệnh đầu tiên qua nó: trang dựng của buổi stg
-([`session-stg-deploy.md`](../runbooks/session-stg-deploy.md)), buổi prd
-([`session-prd-deploy.md`](../runbooks/session-prd-deploy.md)). Tunnel chạy
-khi `kubectl get nodes` của bước đó trả về node; các phần khác (policy endpoint, flow log) chưa có bước kiểm riêng trong runbook.
+Bảng trên là trạng thái mà code khai báo. Runbook buổi dựng root này và mở tunnel: mục tunnel của trang dựng buổi stg
+([`session-stg-deploy.md`](../runbooks/session-stg-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11)), buổi prd
+([`session-prd-deploy.md`](../runbooks/session-prd-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11)); script buổi kiểm tunnel
+trước lệnh đầu tới API. Endpoint interface và private DNS có phép kiểm (b) của
+[`session-stg-check-managed.md`](../runbooks/session-stg-check-managed.md#nền-tảng-managed-b-mạng-riêng); flow log có phép kiểm
+bảo vệ account của
+[`session-stg-check-security.md`](../runbooks/session-stg-check-security.md#bảo-vệ-của-account-guardduty-flow-log-log-waf-quét-malware).
+Runbook không có bước kiểm riêng cho policy của endpoint.
 
 ## Thiết kế và đánh đổi
 

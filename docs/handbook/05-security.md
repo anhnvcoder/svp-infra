@@ -28,7 +28,7 @@ của account env, quét image) bật lại trong buổi bằng cờ chi phí.
 | Account | Region | Vòng đời | Root Terraform |
 | --- | --- | --- | --- |
 | `svp-security` | `ap-southeast-1` (nhà), `us-east-1` | sống lâu | `aws/security` |
-| mọi account, kể cả management | `ap-southeast-1`, `us-east-1` | sống lâu | `aws/baseline` (rule chuyển sự kiện) |
+| mọi account, kể cả management | `ap-southeast-1`, `us-east-1`; rule đăng nhập root thêm `us-east-2`, `us-west-2` | sống lâu | `aws/baseline` (rule chuyển sự kiện) |
 | `svp-log-archive` | `ap-southeast-1` | sống lâu | `aws/log-archive` (bucket giữ finding) |
 
 ## Kiến trúc
@@ -90,7 +90,7 @@ sequenceDiagram
     GA->>EB: sự kiện GuardDuty Finding, cùng region với lời gọi
     alt region nhà
         EB->>SNS: rule svp-security-guardduty-findings, input transformer
-        SNS->>M: "svp-security finding 8 GuardDuty: …, account …, region …. Runbook: …"
+        SNS->>M: "svp-security finding 8 GuardDuty: …, account … region …. Runbook: …"
     else us-east-1
         EB->>EB: rule svp-security-guardduty-findings, role svp-security-guardduty-forwarder tới bus svp-security-events
         EB->>SNS: rule svp-security-notify, dòng chung
@@ -135,10 +135,10 @@ suất xuất finding, mặc định 6 giờ (ADR-0060 §10). Runbook tạo find
   - `Policy:Kubernetes/AnonymousAccessGranted`: một binding RBAC của cluster EKS cho `system:anonymous` quyền (EKS Audit Log).
   - `CredentialAccess:RDS/AnomalousBehavior.SuccessfulBruteForce`: đăng nhập RDS thành công sau chuỗi đoán mật khẩu (RDS Protection).
   - `CryptoCurrency:EC2/BitcoinTool.B!DNS`: instance hỏi DNS tên miền đào coin; runbook dùng đúng type này để tạo finding mẫu.
-- **Ở svp:** mọi account, hai region, không cờ chi phí. Cấu hình tổ chức `auto_enable_organization_members = "ALL"` và sáu protection
-  plan `ALL` (`S3_DATA_EVENTS`, `EKS_AUDIT_LOGS`, `EBS_MALWARE_PROTECTION`, `RDS_LOGIN_EVENTS`, `LAMBDA_NETWORK_LOGS`,
-  `RUNTIME_MONITORING`) trong `local.guardduty_features` của `guardduty.tf`; publishing destination về bucket GuardDuty của Log Archive;
-  detector `aws_guardduty_detector.management` và member `management`.
+- **Ở svp:** mọi account, hai region, không cờ chi phí. Cấu hình tổ chức `auto_enable_organization_members = "ALL"` và mọi protection
+  plan của `local.guardduty_features` trong [`guardduty.tf`](../../aws/security/guardduty.tf) ở `ALL` (ví dụ `EKS_AUDIT_LOGS`,
+  `RUNTIME_MONITORING`); publishing destination về bucket GuardDuty của Log Archive; detector `aws_guardduty_detector.management` và
+  member `management`.
 - **Phí theo:** triệu event CloudTrail (quản lý, và S3 data event của S3 Protection) được phân tích; GB VPC Flow Log và DNS query log
   được phân tích, nên lưu lượng của buổi stg làm phí tăng; triệu log audit EKS; vCPU-tháng của Runtime Monitoring và RDS Protection; GB
   flow log của Lambda (Lambda Protection); GB quét của Malware Protection; 30 ngày đầu dùng thử mỗi account mỗi region.
@@ -243,7 +243,7 @@ Sơ đồ chi tiết của hai nhánh, với rule, region và role:
 
 - **Làm gì:** topic nhận một thông báo và gửi nó tới mọi subscription; ở đây là email. Ví dụ đời thực:
   - Thư "AWS Notification - Subscription Confirmation" sau apply đầu: chưa bấm **Confirm subscription** thì topic không gửi gì.
-  - Thư `svp-security finding HIGH GuardDuty: …` mỗi finding nghiêm trọng.
+  - Thư `svp-security finding 8 GuardDuty: …` (severity là số của finding) mỗi finding nghiêm trọng.
   - Thư `svp-security: AWS API Call via CloudTrail PutRule … svp-terraform error .` khi chính apply tạo rule (lời gọi thành công).
 - **Ở svp:** topic `svp-security-alarms` ở region nhà, KMS key `alias/svp-security-alarms`, subscription email `security_alert_email`
   (module `alarms`, publisher `events.amazonaws.com`). Email chỉ ở `security.auto.tfvars` không commit.

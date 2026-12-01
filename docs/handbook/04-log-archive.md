@@ -36,9 +36,9 @@ lab kết thúc, có chủ đích.
 </picture>
 
 Mỗi nguồn ghi bằng principal dịch vụ của nó (`cloudtrail.amazonaws.com`, `config.amazonaws.com`, `guardduty.amazonaws.com`,
-`delivery.logs.amazonaws.com`); bucket policy chỉ nhận đúng dịch vụ đó, từ tổ chức này, qua TLS. Không principal IAM nào của account
-khác có quyền ghi. Người học đọc bằng permission set chỉ đọc. Hai region vì bucket SSE-KMS cần key cùng region, mà log WAF và log
-CloudFront giao từ `us-east-1`.
+`delivery.logs.amazonaws.com`, `logging.s3.amazonaws.com` của access log); bucket policy chỉ nhận đúng dịch vụ đó, từ tổ chức này,
+qua TLS. Không principal IAM nào của account khác có quyền ghi. Người học đọc bằng permission set chỉ đọc. Hai region vì bucket SSE-KMS
+cần key cùng region, mà log WAF và log CloudFront giao từ `us-east-1`.
 
 | Thành phần | Ở đâu | Làm gì |
 | --- | --- | --- |
@@ -90,14 +90,15 @@ governance. Đó là giới hạn của khuôn này, ở mục [Log ở account 
     `BucketOwnerEnforced` nhận header đó và bỏ ACL.
   - Rule Lifecycle `stg-retention` xoá object dưới tiền tố của stg sau 7 ngày, trước rule `retention` 90 ngày của cùng bucket.
   - Version cũ (noncurrent) hết hạn sau 1 ngày; multipart dở bị huỷ sau 1 ngày.
-- **Ở svp:** bảy bucket của `local.buckets` trong `aws/log-archive/main.tf`, tên `<tiền tố>-<id account log>-<region>` (bảng dưới), mọi
-  bucket chặn public, versioning, `BucketOwnerEnforced`. Policy theo `aws:SourceOrgID` của tổ chức (Config, flow log, WAF), theo
-  `aws:SourceArn` của trail `svp-audit`, theo account và detector của `svp-security` (GuardDuty), theo từng account env (CloudFront).
+- **Ở svp:** mỗi bucket của `local.buckets` trong [`aws/log-archive/main.tf`](../../aws/log-archive/main.tf) có tên
+  `<tiền tố>-<id account log>-<region>` (bảng dưới); mọi bucket chặn public, versioning, `BucketOwnerEnforced`. Policy theo
+  `aws:SourceOrgID` của tổ chức (Config, flow log, WAF), theo `aws:SourceArn` của trail `svp-audit`, theo account và detector của
+  `svp-security` (GuardDuty), theo từng account env (CloudFront).
 - **Phí theo:** GB-tháng theo lớp lưu trữ (Standard, Glacier Instant Retrieval), số request PUT và GET.
 - **Cố ý tắt:** Object Lock ở mọi bucket trừ trail: Config và server access log đều từ chối bucket đích có retention mặc định của
   Object Lock (comment của `buckets.tf`).
 
-Retention đọc từ `local.buckets` của `main.tf`:
+Retention đọc từ `local.buckets` của [`main.tf`](../../aws/log-archive/main.tf):
 
 | Bucket | Ai ghi | Hết hạn | Glacier IR sau | Tiền tố của stg |
 | --- | --- | --- | --- | --- |
@@ -141,8 +142,10 @@ Retention đọc từ `local.buckets` của `main.tf`:
   - `Decrypt` của `SvpLogReader` khi tải object, chỉ khi đi qua S3 (`kms:ViaService`).
   - Lần xoay khoá tự động mỗi năm: log cũ vẫn giải mã được bằng version key cũ.
 - **Ở svp:** hai key cùng alias `alias/svp-log-archive`, `ap-southeast-1` (trail, Config, flow log, GuardDuty) và `us-east-1` (WAF,
-  CloudFront); xoay mỗi năm, chờ xoá 30 ngày, `prevent_destroy`. Key policy: IAM của `svp-log-archive` quản key; mỗi dịch vụ giao log một
-  statement với cùng điều kiện như bucket policy. S3 Bucket Key bật ở mọi bucket SSE-KMS để giảm request KMS.
+  CloudFront); xoay mỗi năm, chờ xoá 30 ngày, `prevent_destroy`. Key policy: IAM của `svp-log-archive` quản key; CloudTrail, Config,
+  GuardDuty mỗi dịch vụ có statement riêng trên key region nhà, cùng điều kiện như bucket policy (CloudTrail thêm encryption context);
+  `delivery.logs.amazonaws.com` một statement theo `aws:SourceOrgID` ở cả hai key, cho flow log, log WAF và log CloudFront. S3 Bucket
+  Key bật ở mọi bucket SSE-KMS để giảm request KMS.
 - **Phí theo:** key-tháng (tăng ở hai lần xoay đầu), số request.
 
 ### CloudWatch Logs delivery (log CloudFront chéo account)
