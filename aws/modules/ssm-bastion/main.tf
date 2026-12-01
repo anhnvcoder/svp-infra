@@ -1,7 +1,7 @@
 # A small instance in a private subnet through which the learner's machine reaches the private endpoint of the
 # Kubernetes API: Session Manager forwards a local port to the endpoint's host on 443. The SSM agent opens the session
-# outward through the NAT gateway, so the instance takes no inbound connection, holds no SSH key and has no public
-# address; IAM decides who may start a session, and every session start is in CloudTrail.
+# outward through the interface endpoints of the network module, so the instance takes no inbound connection, holds no
+# SSH key and has no public address; IAM decides who may start a session, and every session start is in CloudTrail.
 locals {
   # Graviton, the smallest size: the instance only relays the bytes of one tunnel.
   instance_type = "t4g.nano"
@@ -66,10 +66,9 @@ resource "aws_security_group" "this" {
   }
 }
 
-# AWS-0104: HTTPS to any address. The agent reaches the public endpoints of Systems Manager (ssm, ssmmessages,
-# ec2messages) through the NAT gateway, and AWS publishes no prefix list for them; interface endpoints of those three
-# services would keep the traffic inside the VPC, at an hourly fee per service and per zone. 443 is the only port open.
-# Scope: every environment.
+# AWS-0104: HTTPS to any address. The agent's calls to ssm, ssmmessages and ec2messages resolve through private DNS to
+# the interface endpoints of the network module, so they stay in the VPC; the rule is not narrowed to those endpoints.
+# 443 is the only port open. Scope: every environment.
 #trivy:ignore:AWS-0104
 resource "aws_vpc_security_group_egress_rule" "https" {
   security_group_id = aws_security_group.this.id

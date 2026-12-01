@@ -42,7 +42,7 @@ profile `anhnv-sso`; danh sách ở [README `aws/bootstrap`](../../aws/bootstrap
 | Bucket `svp-tfstate-<account>-<region>` | management, `ap-southeast-1` | Một key `<thư mục root>/terraform.tfstate` mỗi root; khoá bằng lock file của backend S3 |
 | KMS key `alias/svp-tfstate` | management, `ap-southeast-1` | Mã hoá mặc định của bucket, S3 Bucket Key |
 | `aws/backend.hcl` | máy người học, không commit | Cấu hình backend mà mọi root của management đọc bằng `-backend-config` |
-| Budget `svp-monthly` | management, toàn cục | Email ở 50 %, 80 %, 100 % chi phí thực tế và 100 % dự báo của hoá đơn gộp |
+| Budget `svp-monthly` | management, toàn cục | Email ở các ngưỡng thực tế và dự báo của [`local.budget_alerts`](../../aws/bootstrap/budget.tf) (ví dụ 100 % dự báo), trên hoá đơn gộp |
 | Monitor `svp-services`, subscription `svp-daily` | management, toàn cục | Bất thường chi phí theo từng dịch vụ; email tóm tắt hằng ngày |
 | Tag phân bổ `Project`, `Env`, `Stack` | management, toàn cục | Lọc và nhóm chi phí trong Cost Explorer, Budgets |
 
@@ -98,8 +98,8 @@ an toàn khi bước đó bị bỏ.
   - Dự báo qua 100 % ngay sau một buổi để qua đêm: dấu hiệu env chưa gỡ.
   - Chi phí thực tế qua 100 %: hạn mức đã thấp hơn phí giữ cộng các buổi, xem lại hạn mức hay số buổi.
 - **Ở svp:** budget `svp-monthly` loại `COST`, theo tháng, không filter, nên ở management nó tính hoá đơn gộp của mọi account. Hạn mức
-  `budget_limit_usd`, email `budget_emails` (cả hai ở `bootstrap.auto.tfvars`, không commit); bốn ngưỡng ở `local.budget_alerts` của
-  `budget.tf`. Email gửi thẳng, không có bước xác nhận như SNS.
+  `budget_limit_usd`, email `budget_emails` (cả hai ở `bootstrap.auto.tfvars`, không commit); ngưỡng ở `local.budget_alerts` của
+  [`budget.tf`](../../aws/bootstrap/budget.tf). Email gửi thẳng, không có bước xác nhận như SNS.
 - **Phí theo:** budget không có action không tính phí; budget có action tính theo ngày sau một số budget miễn phí.
 - **Cố ý tắt:** Budget action (gắn policy chặn, dừng instance): báo đủ cho một người học tự gỡ; action dừng tài nguyên giữa buổi khó
   đoán hơn cái nó cứu.
@@ -146,7 +146,7 @@ Bảng phí giữ và phí một buổi của mọi root ở chương [15. Chi p
 | --- | --- | --- | --- | --- |
 | Bucket state | management | `ap-southeast-1` | S3 → `svp-tfstate-…` → Objects | Một thư mục mỗi root đã áp; không object public |
 | Key của state | management | `ap-southeast-1` | KMS → Customer managed keys → `alias/svp-tfstate` | `Enabled`, xoay tự động bật |
-| Budget | management | toàn cục | Billing and Cost Management → Budgets → `svp-monthly` | Hạn mức đúng `budget_limit_usd`, bốn ngưỡng |
+| Budget | management | toàn cục | Billing and Cost Management → Budgets → `svp-monthly` | Hạn mức đúng `budget_limit_usd`, đủ ngưỡng của [`local.budget_alerts`](../../aws/bootstrap/budget.tf) |
 | Bất thường chi phí | management | toàn cục | Billing and Cost Management → Cost Anomaly Detection | Monitor `svp-services`, subscription `svp-daily` |
 | Tag phân bổ | management | toàn cục | Billing and Cost Management → Cost allocation tags | `Project`, `Stack` `Active`; `Env` sau buổi đầu |
 
@@ -216,7 +216,8 @@ buổi thường tăng mỗi dịch vụ, để email chỉ tới khi có chuy�
   đầu tiên. Thiếu key thì `apply` lỗi ở đúng `aws_ce_cost_allocation_tag` của key đó, các tài nguyên khác vẫn tạo.
 - Tên bucket `<tên>-<account>-<region>` như bucket của AWS CDK, Control Tower: duy nhất toàn cầu không cần phần ngẫu nhiên; account vào
   tên lúc chạy từ `TF_VAR_account_id`, không file commit nào chứa nó. Provider từ chối account khác (`allowed_account_ids`).
-- Script quét sót của buổi bỏ qua `Stack=bootstrap`: tài nguyên của root này không bao giờ là đồ sót.
+- `sweep.sh mgmt` in tài nguyên `Stack=bootstrap` là `kept`, không đếm là đồ sót: `bootstrap` nằm trong danh sách stack giữ lại
+  của bảng env ở `aws/scripts/lib.sh`.
 - Management không giữ hosted zone nào: zone của lab ở account env
   ([ADR-0051](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0051-dns-prd-apex.md)).
 

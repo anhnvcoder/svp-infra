@@ -45,8 +45,8 @@ Secret; pod của service chỉ thấy Secret của namespace mình.
 | Nhóm node `system` | module `eks`, `nodes.tf` | On-demand Graviton, mỗi AZ một node; chạy add-on, Argo CD, Karpenter |
 | IAM và hàng đợi của Karpenter | module `eks`, `karpenter.tf` | Role `svp-<env>-karpenter`, `svp-<env>-karpenter-node`; hàng đợi `svp-<env>-karpenter` |
 | NodePool, EC2NodeClass | chart `svp-cluster` (`svp-backend`), values ở `svp-gitops` | Node workload theo pod: Spot ở stg, on-demand ở prd |
-| Add-on EKS | module `eks`, `addons.tf` | Mạng pod, DNS, Pod Identity Agent, EBS CSI, metrics, agent GuardDuty |
-| Role Pod Identity của controller | module `eks`, `iam.tf`, `pod-identity.tf` | LBC, EBS CSI, Collector, Prometheus agent, ACK, Kyverno, Argo Rollouts, OpenCost |
+| Add-on EKS | module `eks`, `addons.tf` | Thành phần hệ thống của [`local.addons`](../../aws/modules/eks/addons.tf) (ví dụ `vpc-cni`, `coredns`) và agent GuardDuty |
+| Role Pod Identity của controller | module `eks`, `iam.tf`, `pod-identity.tf` | Mỗi controller nền tảng của [`local.pod_identity`](../../aws/modules/eks/pod-identity.tf) một role, ví dụ LBC, EBS CSI |
 | Role của service | root, `pod-identity.tf` | `svp-<env>-video-service`, `svp-<env>-media-worker` |
 | Entry và role đọc secret | module `external-secrets` | Vỏ `svp/<env>/<entry>`; role controller và role mỗi namespace |
 | KMS key `alias/svp-<env>-eks-secrets` | module `eks` | Mã hoá phong bì Secret của Kubernetes |
@@ -185,7 +185,8 @@ buổi](../runbooks/session-stg.md#đổi-một-secret-của-env-đang-chạy).
   - `GetSecretValue` của role `svp-<env>-external-secrets-svp` trên `svp/<env>/pg-roles` khi ExternalSecret được dựng.
   - ExternalSecret đòi entry ngoài quyền của namespace: AWS trả `AccessDeniedException`, Secret không được ghi.
   - `destroy` xoá entry ngay (`recovery_window_in_days = 0`), buổi sau tạo lại cùng tên.
-- **Ở svp:** module `external-secrets`: vỏ entry theo `local.namespace_entries` (namespace `argocd`, `keda`, `svp`, `svp-data`, `svp-obs`),
+- **Ở svp:** module `external-secrets`: vỏ entry theo
+  [`local.namespace_entries`](../../aws/modules/external-secrets/main.tf) (map namespace → entry, ví dụ `svp`, `svp-data`),
   khoá AWS quản lý của Secrets Manager; role controller `svp-<env>-external-secrets` và role `svp-<env>-external-secrets-<namespace>`.
   Giá trị `kafka-admin`, `kafka-users`, `valkey-users` do module `msk`, `elasticache` ghi trong cùng apply (chương
   [11. Dữ liệu](11-data.md#mật-khẩu-không-qua-plan-và-state)); `media-signing` do `media-signing-key.sh` ghi; `grafana-operator` (chỉ khi
@@ -315,8 +316,9 @@ Node workload do Karpenter tạo theo pod, nằm ngoài state: cuối buổi `pr
   `source_policy_documents`; `sid` của hai module phải khác nhau. ServiceAccount mang tên release, nên release giữ tên `video-service`,
   `media-worker`; chỉ hai service này gọi API AWS.
 - Ngoài state, `pre-destroy.sh` gỡ trong buổi và `sweep.sh <env>` tìm phần sót: volume, snapshot EBS của PVC (`ebs.csi.aws.com/cluster`),
-  ENI của VPC CNI (`cluster.k8s.amazonaws.com/name`), instance, launch template, instance profile của Karpenter
-  (`karpenter.sh/nodepool`, `kubernetes.io/cluster/<name>`), log group `/aws/eks/<name>/cluster`.
+  ENI của VPC CNI (`cluster.k8s.amazonaws.com/name`), instance (`karpenter.sh/nodepool`, `kubernetes.io/cluster/<name>`), launch
+  template (`karpenter.k8s.aws/cluster`), instance profile của Karpenter (đường dẫn `/karpenter/<region>/<cluster>/`), log group
+  `/aws/eks/<name>/cluster`.
 - Map entry của module `external-secrets` chép từ render của chart `svp-cluster` (`files/external-secrets.yaml` của svp-backend); thêm
   Secret vào chart mà không thêm entry thì ExternalSecret bị AWS từ chối. Test `policies.tftest.hcl` giữ bản chép thứ hai có chủ đích.
 

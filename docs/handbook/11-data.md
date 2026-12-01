@@ -186,15 +186,16 @@ email](../runbooks/session-stg-check-security.md#alarm-tới-email) của bướ
 | --- | --- | --- | --- | --- |
 | RDS instance | instance-giờ | 0 (gỡ cùng env) | stg `db.t4g.small` single-AZ ~0,051 USD/giờ; prd `db.m7g.large` Multi-AZ ~0,468 USD/giờ | ADR-0057 phụ lục "Giá instance" |
 | RDS storage gp3 | GB-tháng | 0; prd giữ snapshot cuối và backup tự động, tính như lưu trữ backup, không có số đo | ~0,138 USD mỗi GB-tháng | ADR-0034 phụ lục [N7] |
-| MSK broker và EBS | broker-giờ, GB-tháng | 0 | stg ~0,116 USD/giờ (2 broker); prd ~0,765 USD/giờ (3 broker); EBS ~0,12 USD mỗi GB-tháng | ADR-0053 phụ lục "Chi phí" |
+| MSK broker và EBS | broker-giờ, GB-tháng | 0 | stg ~0,51 USD/giờ (2 broker); prd ~0,765 USD/giờ (3 broker), cùng `kafka.m7g.large` ~0,255 USD mỗi broker-giờ; EBS ~0,12 USD mỗi GB-tháng | ADR-0084 §5; ADR-0053 phụ lục "Chi phí" |
 | ElastiCache | node-giờ | 0 | stg ~0,019 USD/giờ (1 node); prd ~0,315 USD/giờ (2 node) | ADR-0053 phụ lục "Chi phí" |
-| MSK, ElastiCache, secret, KMS cộng lại | giờ env chạy | 0; KMS key chờ xoá 7 ngày không tính phí | stg ~0,144 USD/giờ; prd ~1,09 USD/giờ | ADR-0053 phụ lục "Chi phí" (H_k) |
+| MSK, ElastiCache, secret, KMS cộng lại | giờ env chạy | 0; KMS key chờ xoá 7 ngày không tính phí | stg ~0,538 USD/giờ; prd ~1,09 USD/giờ | ADR-0084 §5 (stg); ADR-0053 phụ lục "Chi phí" (H_k) |
 | Alarm CloudWatch | metric của alarm-tháng | 0 | ~0,10 USD mỗi metric của alarm-tháng | ADR-0058 §Hệ quả, [N4] |
 | SNS email, KMS key của topic | thư, key-tháng | không có số đo | không có số đo | trang giá của dịch vụ |
 
 Tổng phí một buổi của cả env ở chương [15. Chi phí](15-cost.md). Nguồn:
 [ADR-0057 phụ lục](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/appendix/0057-postgres17-verify-full.md),
 [ADR-0053 phụ lục](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/appendix/0053-msk-elasticache-valkey.md#chi-phí),
+[ADR-0084](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0084-stg-msk-media-sizing.md),
 [ADR-0034 phụ lục](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/appendix/0034-aws-stage7.md).
 
 ## Kiểm tra và vận hành
@@ -210,10 +211,15 @@ Tổng phí một buổi của cả env ở chương [15. Chi phí](15-cost.md).
 | Alarm | `svp-<env>` | `ap-southeast-1` | CloudWatch → Alarms, lọc `svp-<env>-` | Mọi alarm `OK` hay `Insufficient data` |
 | Subscription email | `svp-<env>` | `ap-southeast-1` | SNS → Topics → `svp-<env>-alarms` | Subscription `Confirmed` |
 
-Bảng trên là trạng thái mà code khai báo. Phần đã kiểm thật là phần runbook buổi
-[`session-stg.md`](../runbooks/session-stg.md) có bước: xác nhận email của alarm sau apply (bước 6–10), mục Alarm tới email, Kafka
-và Valkey managed, Nền tảng EKS và TLS Postgres của bước 16, đổi mật khẩu Kafka hay Valkey ở mục [Đổi một secret của env
-đang chạy](../runbooks/session-stg.md#đổi-một-secret-của-env-đang-chạy). Mỗi alarm `page` có runbook cùng tên ở
+Bảng trên là trạng thái mà code khai báo. Phần đã kiểm thật là phần runbook buổi stg có bước: xác nhận email của
+alarm sau apply
+([bước 6–10](../runbooks/session-stg-deploy.md#610-root-env-init-khoá-ký-plan-lưu-file-đọc-apply-file-đó-kích-hoạt-khoá-ký));
+các mục của bước 16: [Alarm tới email](../runbooks/session-stg-check-security.md#alarm-tới-email),
+[Kafka và Valkey managed](../runbooks/session-stg-check-managed.md#kafka-và-valkey-managed),
+[Nền tảng EKS và TLS Postgres](../runbooks/session-stg-check-platform.md#nền-tảng-eks-và-tls-postgres); đổi mật khẩu
+Kafka hay Valkey ở mục
+[Đổi một secret của env đang chạy](../runbooks/session-stg.md#đổi-một-secret-của-env-đang-chạy). Mỗi alarm `page` có
+runbook cùng tên ở
 [`docs/runbooks/`](https://github.com/anhnvcoder/svp-backend/tree/main/docs/runbooks) của svp-backend.
 
 ## Thiết kế và đánh đổi
@@ -226,7 +232,7 @@ Hai env cùng module, cùng dịch vụ, cùng mã hoá và cùng bộ alarm; kh
 | Khía cạnh | stg | prd |
 | --- | --- | --- |
 | RDS | lớp T Graviton, một AZ, backup 1 ngày, xoá cùng env không để lại backup hay snapshot | lớp M Graviton, Multi-AZ, backup 7 ngày còn sau khi xoá, chặn xoá, snapshot cuối |
-| MSK | broker T3, RF 2, min ISR 1: mất một AZ vẫn ghi, có thể mất event đã xác nhận | broker M7g, RF 3, min ISR 2: mất một AZ vẫn ghi, không mất event đã xác nhận |
+| MSK | broker M7g như prd (MSK từ chối T3 cho KRaft), RF 2, min ISR 1: mất một AZ vẫn ghi, có thể mất event đã xác nhận | broker M7g, RF 3, min ISR 2: mất một AZ vẫn ghi, không mất event đã xác nhận |
 | ElastiCache | một node micro, không replica, thay đổi áp ngay | primary và replica khác AZ, failover tự động, thay đổi chờ cửa sổ bảo trì |
 | Log | giữ 1 ngày | giữ 30 ngày |
 
@@ -316,10 +322,13 @@ Mọi principal bị từ chối `sns:Publish` khi không qua TLS. Alarm chỉ g
   [engine](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_DatabaseInsights.Engines.html),
   [phí Performance Insights](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_PerfInsights.Overview.cost.html)).
 - MSK đồng bộ secret SCRAM tới broker trong tối đa 10 phút: kết nối mới bằng mật khẩu mới có thể bị từ chối trong lúc đó; Job
-  `kafka-init` thử lại ít nhất 10 phút. MSK gắn resource policy của nó vào mỗi secret `AmazonMSK_*`; module không quản policy đó.
+  `kafka-init` thử lại ít nhất 10 phút. Module tự gắn resource policy cho `kafka.amazonaws.com` vào mỗi secret
+  `AmazonMSK_*` trước khi gắn secret vào cluster: MSK đọc secret trước khi gắn và từ chối secret nó không đọc được.
+  Statement trùng với statement MSK tự gắn lúc đó.
 - MSK storage autoscaling: volume đã tăng giữ tới khi xoá cluster, một env sống một buổi tăng được tối đa một lần
-  ([MSK automatic scaling](https://docs.aws.amazon.com/msk/latest/developerguide/msk-autoexpand.html)); đổi `broker_volume_size` sau
-  khi cluster đã có chỉ đổi mức sàn của autoscaling.
+  ([MSK automatic scaling](https://docs.aws.amazon.com/msk/latest/developerguide/msk-autoexpand.html)). `broker_volume_size`
+  chỉ có tác dụng lúc tạo cluster: module bỏ qua `volume_size` của cluster (autoscaling tăng nó ngoài Terraform) và sàn
+  của autoscaling luôn là 1, nên đổi biến này sau đó cho plan rỗng; trần là `broker_volume_max_size`.
 - Thay đổi nào của ElastiCache chờ cửa sổ bảo trì, áp ngay hay restart node: bảng của
   [Modifying a cluster](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Clusters.Modify.html). Tên replication group vào log
   Certificate Transparency công khai qua cert TLS của node: chỉ đặt `svp-<env>`. Đổi một access string thì đổi cùng aclfile local
@@ -336,7 +345,9 @@ Mọi principal bị từ chối `sns:Publish` khi không qua TLS. Alarm chỉ g
 
 Làm và tra cứu:
 
-- [`session-stg.md`](../runbooks/session-stg.md): dựng env (bước 6–10), xác nhận email, phép kiểm của bước 16, đổi mật khẩu.
+- [`session-stg-deploy.md`](../runbooks/session-stg-deploy.md): dựng env, xác nhận email (bước 6–10);
+  [`session-stg-check-managed.md`](../runbooks/session-stg-check-managed.md): phép kiểm Kafka, Valkey của bước 16;
+  [`session-stg.md`](../runbooks/session-stg.md): thứ tự cả buổi, đổi mật khẩu.
 - Module [`rds`](../../aws/modules/rds/README.md), [`msk`](../../aws/modules/msk/README.md),
   [`elasticache`](../../aws/modules/elasticache/README.md), [`alarms`](../../aws/modules/alarms/README.md): đối số, output.
 - [ADR-0053](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0053-msk-elasticache-valkey.md): MSK và ElastiCache, user,

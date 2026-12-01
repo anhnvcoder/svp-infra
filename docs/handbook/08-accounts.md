@@ -57,7 +57,7 @@ của root buổi nằm trong bucket state của chính account.
 | IAM OIDC provider, role `svp-ci-ecr-*`, `svp-ci-terraform-plan` | account env, IAM | Cho workflow đúng repo, đúng nhánh hay environment vào account |
 | Workspace AMP `svp-<env>`, log group `/svp/<env>/otel`, X-Ray | account env, `ap-southeast-1` | Giữ metric, log, span qua các buổi |
 | Workspace AMG `svp-<env>` | account env, `ap-southeast-1` | Dashboard, đăng nhập bằng IAM Identity Center; chỉ khi cờ cho phép |
-| Budget `svp-<env>-monthly` | account env | Email ở 50, 80, 100 % thực tế và 100 % dự báo ([01. Bootstrap](01-bootstrap.md#aws-budgets)) |
+| Budget `svp-<env>-monthly` | account env | Email ở các ngưỡng thực tế và dự báo của [`local.budget_alerts`](../../aws/modules/account-baseline/budget.tf) ([01. Bootstrap](01-bootstrap.md#aws-budgets)) |
 | Role `AWSServiceRoleForEC2Spot` | `svp-stg`, IAM | Cho Karpenter tạo node Spot bằng `CreateFleet` |
 
 ## Kịch bản thực tế
@@ -75,9 +75,10 @@ của root buổi nằm trong bucket state của chính account.
 4. Repo phát hành không nằm trong filter quét của registry: CI đã quét bằng trivy, grype trước khi đẩy, và job `rescan` (environment
    `ecr-rescan`, role `svp-ci-ecr-rescan-backend`) quét lại hằng ngày, gắn `vuln` mới, gỡ `vuln` cũ. Image bên thứ ba thì quét trong ECR:
    `BASIC` khi đẩy với cờ `inspector_ecr` là `off`, Amazon Inspector liên tục khi cờ là `always`.
-5. Trong buổi stg, root `aws/envs/stg` đọc host registry (`registry_host`) cho cluster values. Kyverno của chart `svp-policy` chỉ nhận
-   pod có chữ ký và `vuln` còn mới; node kéo `video-service` theo digest từ ECR của chính account. Image bên thứ ba được Kyverno đổi
-   tham chiếu sang `<registry_host>/<tiền tố>/...`: lần kéo đầu, ECR lấy từ upstream qua rule pull-through cache rồi giữ lại.
+5. Trong buổi stg, root `aws/envs/stg` ghi host registry (`ecrRegistry`, dựng từ account và region) vào cluster values. Kyverno của
+   chart `svp-policy` chỉ nhận pod có chữ ký và `vuln` còn mới; node kéo `video-service` theo digest từ ECR của chính account. Image bên
+   thứ ba được Kyverno đổi tham chiếu sang `<ecrRegistry>/<tiền tố>/...`: lần kéo đầu, ECR lấy từ upstream qua rule pull-through cache rồi
+   giữ lại.
 6. Lên prd không đi đường này: chỉ job `promote-prd` của `svp-backend` (environment `promote-prd`, có người duyệt) nhận role
    `svp-ci-ecr-promote` của account prd. Không role nào của prd nhận `ref:refs/heads/main`.
 
@@ -106,7 +107,8 @@ rollback được.
   - Bản ghi `NS` ở zone cha còn trỏ tới zone đã xoá: người khác tạo zone cùng tên trên các name server đó chiếm được tên (subdomain
     takeover).
 - **Ở svp:** zone `aws.<domain>` ở `svp-prd` (DNS cha uỷ quyền bằng bản ghi `NS` `aws`), zone `stg.aws.<domain>` ở `svp-stg` (zone prd
-  uỷ quyền qua biến `delegated_subdomains` của `aws/accounts/prd`); `CAA` `issue`, `issuewild` cho bốn tên CA của ACM ở cả hai zone.
+  uỷ quyền qua biến `delegated_subdomains` của `aws/accounts/prd`); `CAA` `issue`, `issuewild` cho các CA của ACM
+  ([`local.acm_cas`](../../aws/modules/account-baseline/dns.tf) của module `account-baseline`) ở cả hai zone.
   Bản ghi của buổi (alias, validation ACM) do `aws/envs/<env>` ghi
   ([12. Media và edge](12-media-edge.md#aws-certificate-manager-và-route-53)).
 - **Phí theo:** zone-tháng, triệu truy vấn (alias tới tài nguyên AWS không tính).
@@ -147,7 +149,7 @@ flowchart LR
   ghcr -->|"promote-prd (role svp-ci-ecr-promote)"| prd[("ECR svp-prd: repo phát hành")]
   stg -->|kéo theo digest| nodeS[Node EKS stg]
   prd -->|kéo theo digest| nodeP[Node EKS prd]
-  nodeS -->|"#60;prefix#62;/... (Kyverno đổi tham chiếu)"| cache[("ECR: repo cache ghcr, docker-hub, quay, k8s, ecr-public")]
+  nodeS -->|"#60;prefix#62;/... (Kyverno đổi tham chiếu)"| cache[("ECR: repo cache theo tiền tố (ghcr, docker-hub, …)")]
   cache -->|"lần đầu: ECR kéo upstream"| up[Registry upstream]
 ```
 
@@ -155,12 +157,13 @@ flowchart LR
 
 - **Làm gì:** rule cache ánh xạ một tiền tố trong ECR tới một registry upstream; lần kéo đầu ECR tạo repo, lấy image và giữ bản sao. Ví
   dụ đời thực:
-  - Kéo `<registry_host>/ghcr/<đường>` lần đầu tạo repo `ghcr/<đường>` theo repository creation template của tiền tố.
+  - Kéo `<ecrRegistry>/ghcr/<đường>` lần đầu tạo repo `ghcr/<đường>` theo repository creation template của tiền tố.
   - `validate-pull-through-cache-rule` trả `isValid` `False` kèm `failure` khi credential GHCR hay Docker Hub hết hạn.
   - Lifecycle `sinceImagePulled` 30 ngày xoá image cache không ai kéo.
-- **Ở svp:** năm rule (`local.cache_rules`: `ghcr`, `docker-hub`, `quay`, `k8s`, `ecr-public`); secret `ecr-pullthroughcache/ghcr`,
-  `ecr-pullthroughcache/docker-hub` (module tạo vỏ, người học ghi giá trị); template mã hoá AES256, tag `MUTABLE`; role
-  `svp-<env>-ecr-template` cho ECR tạo repo.
+- **Ở svp:** một rule mỗi tiền tố của
+  [`local.cache_rules`](../../aws/modules/registry/main.tf) (module `registry`; ví dụ `ghcr` tới `ghcr.io`, `docker-hub` tới Docker Hub);
+  secret `ecr-pullthroughcache/ghcr`, `ecr-pullthroughcache/docker-hub` (module tạo vỏ, người học ghi giá trị); template mã hoá
+  AES256, tag `MUTABLE`; role `svp-<env>-ecr-template` cho ECR tạo repo.
 - **Phí theo:** GB-tháng lưu trữ của repo cache, secret-tháng; cache không phí riêng.
 
 ### IAM OIDC provider và role CI
@@ -244,7 +247,7 @@ flowchart LR
 | Hosted zone, hai env | zone-tháng | 1 USD | như giữa buổi | ADR-0048 phụ lục, bảng R |
 | Bucket state, budget env | GB-tháng; budget không action | < 0,01 USD; 0 | như giữa buổi | ADR-0048 phụ lục, bảng R |
 | Registry hai env (key, secret cache, lưu trữ) | key-tháng, secret-tháng, GB-tháng | ~5,7 USD tháng 1; ~9 tháng 3; ~14 tháng 6 | Inspector `off`: 0; `always`: ≤ 6,8 USD buổi đầu mỗi account | ADR-0062 phụ lục §11 |
-| Observability hai env (key, lưu trữ) | key-tháng, GB-tháng | key 2 USD tới khi gỡ key cũ (0 sau đó), lưu trữ < 0,3 USD | AMP 2,52 USD buổi đầu tháng, 4,32 buổi sau; log 0,35; span 0,35 mỗi env | ADR-0063 phụ lục §12 |
+| Observability hai env (key, lưu trữ) | key-tháng, GB-tháng | key 2 USD (một key mỗi env), lưu trữ < 0,3 USD | AMP 2,52 USD buổi đầu tháng, 4,32 buổi sau; log 0,35; span 0,35 mỗi env | ADR-0063 phụ lục §12 |
 | AMG | user-tháng | 0 với `off`; 9 USD mỗi env khi `always` | 0 với `off`; tháng có buổi 18 USD mỗi env | ADR-0063 phụ lục §12 |
 | DNSSEC, alarm, query log của prd | key-tháng, alarm-tháng, request, GB | ~2,4 USD (gồm bucket log CloudFront) | như giữa buổi | ADR-0061 phụ lục §13 "Lúc không buổi" |
 | OIDC provider, role CI, role Spot | — | 0 | 0 | không có số đo; IAM không có mục giá |
@@ -268,7 +271,7 @@ chương [07. Backup](07-backup.md#chi-phí). Tổng phí của lab: chương [1
 | Alarm DNSSEC | `svp-prd` | `us-east-1` | CloudWatch → Alarms → `svp-prd-dnssec-*` | `OK` hay `Insufficient data` |
 | Repo phát hành | `svp-<env>` | `ap-southeast-1` | ECR → Private repositories | `svp-backend/*`, `svp-frontend/web`, tag immutable, mã hoá `AES256` |
 | Kiểu quét | `svp-<env>` | `ap-southeast-1` | ECR → Private registry → Scanning | `BASIC` với cờ `off`; `ENHANCED` với `always` |
-| Rule cache | `svp-<env>` | `ap-southeast-1` | ECR → Pull through cache | Năm rule, GHCR và Docker Hub có credential |
+| Rule cache | `svp-<env>` | `ap-southeast-1` | ECR → Pull through cache | Một rule mỗi tiền tố của [`local.cache_rules`](../../aws/modules/registry/main.tf), GHCR và Docker Hub có credential |
 | Role CI | `svp-<env>` | toàn cục | IAM → Roles → `svp-ci-ecr-*` | Trust một provider, một `sub`; max session 1 giờ |
 | Metric | `svp-<env>` | `ap-southeast-1` | Amazon Managed Service for Prometheus → `svp-<env>` | `ACTIVE`, retention của env |
 | Log, span | `svp-<env>` | `ap-southeast-1` | CloudWatch → Log groups | `/svp/<env>/otel` có retention; `aws/spans` có retention sau buổi đầu |
@@ -286,7 +289,7 @@ truyền thì không `apply`.
 Root `aws/accounts/<env>` chạy một lần mỗi account; `aws/envs/<env>` dựng và gỡ mỗi buổi rồi tìm phần sống lâu bằng data source theo
 tên, alias (riêng id workspace AMG qua tham số SSM). Destroy của buổi, kể cả xoá hẳn env, không chạm registry, metric hay zone. Cái giá:
 hai root phải khớp tên, và root env đỏ khi `aws/accounts/<env>` chưa áp. Mọi tài nguyên mang tag `Stack=baseline`, nên `sweep.sh` của
-buổi bỏ qua chúng.
+buổi in chúng là `kept`, không đếm là sót, trừ workspace AMG khi cờ `managed_grafana` không là `always`: `sweep.sh` báo nó là sót.
 
 ### Zone prd ở đỉnh, stg là zone con
 
@@ -354,7 +357,10 @@ mới cần thêm repo ở module `registry`. Lý do:
 - ECR: ARN repo và ARN provider dựng từ tên nên policy biết lúc `plan`; role `depends_on` provider vì IAM từ chối trust có principal chưa
   tồn tại. Repo mã hoá AES256: mọi bên đẩy, kéo đều ở trong account và GHCR giữ bản gốc có chữ ký, nên CMK không vạch thêm ranh giới
   ([ADR-0087](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0087-kms-key-consolidation.md)). Secret của cache dùng key
-  AWS quản lý: ECR không nhận CMK cho secret đó. Repo cache tag `MUTABLE` vì tag bất biến chặn ECR cập nhật tag đã cache.
+  AWS quản lý: ECR không nhận CMK cho secret đó. Repo cache tag `MUTABLE` vì tag bất biến chặn ECR cập nhật tag đã cache. Key
+  `alias/svp-<env>-ecr` của module không mã hoá repo nào của template hay repo phát hành; block của nó giữ
+  `prevent_destroy`, nên key chỉ vào lịch xoá khi người học gỡ block có chủ ý, sau lệnh kiểm không còn repo, grant nào dùng nó
+  ([`kms-consolidation.md`](../runbooks/kms-consolidation.md)).
 - Observability: workspace AMP và log group dùng key của dịch vụ, nên role ghi, đọc không cần quyền KMS; workspace tạo với CMK không đổi
   được key về sau. Key `alias/svp-<env>-observability` chỉ còn giải mã log ghi trước khi log group rời key, tới hết retention. Output
   `amp_endpoint` có `precondition` theo dạng URL cluster values cần (tài liệu AWS tả hai dạng). Log group lớp Standard (không đổi được sau

@@ -184,8 +184,9 @@ Nguồn: [ADR-0065](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr
 
 Bảng trên là trạng thái mà code khai báo. Runbook có bước dựng và kiểm: init, plan, apply ở bước 12–14 của
 [`session-stg-deploy.md`](../runbooks/session-stg-deploy.md); bước 15 (`bootstrap.sh stg wait`) chờ
-`svp-observability`, chạy `make eks-glitchtip-init`, rồi chờ `svp-root` Synced và Healthy; phép kiểm "Commit status argocd/stg" đọc
-check trên GitHub. Một phần chỉ coi là đã kiểm khi bước đó ra đúng mong đợi và output được dán lại. Gỡ: bước 21–22 của
+`svp-observability`, chạy `make eks-glitchtip-init`, rồi chờ `svp-root` Synced và Healthy; phép kiểm
+[Commit status argocd/stg](../runbooks/session-stg-check-release.md#commit-status-argocdstg) đọc check trên GitHub. Một phần
+chỉ coi là đã kiểm khi bước đó ra đúng mong đợi và output được dán lại. Gỡ: bước 21–22 của
 [`session-stg-teardown.md`](../runbooks/session-stg-teardown.md), sau `pre-destroy.sh`.
 
 ## Thiết kế và đánh đổi
@@ -208,7 +209,7 @@ của `main` lúc plan. `svp-root` luôn theo `refs/heads/main`; tầng 2 render
 | Biến | stg | prd | Vì sao |
 | --- | --- | --- | --- |
 | `require_pinned_revision` | `false` | `true` | prd chỉ bootstrap ở commit stg đã chạy; khoá vắng thì plan dừng |
-| `api_server_url` | `https://127.0.0.1:6444` | `https://127.0.0.1:6443` | mỗi env một cổng tunnel, hai env chạy được cùng lúc |
+| `api_server_url` | đầu local của tunnel stg (`https://127.0.0.1:6444`) | đầu local của tunnel prd (`https://127.0.0.1:6443`) | mỗi env một cổng tunnel (`api_tunnel_port` ở [`stg.tfvars`](../../aws/envs/stg/stg.tfvars), [`prd.tfvars`](../../aws/envs/prd/prd.tfvars); cột `tunnel` của `env_table` trong `aws/scripts/lib.sh`), hai env chạy được cùng lúc |
 | `node_arch` | `arm64` | `arm64` | node Graviton ở cả hai env |
 
 Chart `svp-cluster` mà root dùng để render namespace lấy ở `revision` của `envs/<env>/charts.yaml`, đúng chart mà Application
@@ -274,9 +275,9 @@ root để init, plan, apply và gỡ theo thứ tự.
   `svp-gitops`.
 - Module không có resource hay data source; `tests/bridge.tftest.hcl` kiểm mỗi giá trị bằng mock provider, mỗi luật một run với giá trị
   chỉ luật đó từ chối (`make test DIRS=aws/modules/gitops-bridge`).
-- Gỡ: `pre-destroy.sh` xoá ApplicationSet `svp-bootstrap` trước (`svp-root`, `svp-apps` không có finalizer nên không xoá dây chuyền),
-  rồi Application workload, chờ TargetGroupBinding và PVC gỡ khi controller còn chạy, rồi NodePool, chờ hết node của Karpenter. Sau đó
-  mới destroy root này (tunnel còn mở), rồi root env.
+- Gỡ: `pre-destroy.sh` bỏ finalizer và sync tự động của `svp-root`, `svp-apps`, rồi xoá chúng cùng ApplicationSet `svp-bootstrap` mà
+  không xoá dây chuyền; tiếp theo Application workload, chờ TargetGroupBinding và PVC gỡ khi controller còn chạy, rồi NodePool, chờ hết
+  node của Karpenter, cuối cùng `svp-cluster` và Application nền tảng. Sau đó mới destroy root này (tunnel còn mở), rồi root env.
 
 Làm và tra cứu:
 

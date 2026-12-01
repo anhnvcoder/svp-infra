@@ -288,8 +288,9 @@ Tổng phí một buổi của cả env ở chương [15. Chi phí](15-cost.md).
 | Log edge | `svp-log-archive` | `us-east-1` | S3 → `aws-waf-logs-svp-…`, `svp-cloudfront-…` | Object mới dưới tiền tố account env |
 
 Bảng trên là trạng thái mà code khai báo. Phần đã kiểm thật là phần runbook có bước: các phép kiểm Phát video và CORS của media,
-Phép kiểm edge, Phép kiểm edge premium, Phép kiểm transcode, Bucket media không liệt kê được và log WAF, quét malware của buổi stg
-(trang phép kiểm [edge và media](../runbooks/session-stg-check-edge-media.md)); dựng, xoay và thay khoá ký mỗi buổi ở
+Phép kiểm edge, Phép kiểm edge premium, Uptime, Phép kiểm transcode của buổi stg (trang phép kiểm
+[edge và media](../runbooks/session-stg-check-edge-media.md)); Bucket media không liệt kê được, log WAF và quét
+malware (trang phép kiểm [bảo mật](../runbooks/session-stg-check-security.md)); dựng, xoay và thay khoá ký mỗi buổi ở
 [`media-signing-keys.md`](../runbooks/media-signing-keys.md); Probe và job mẫu ở account sandbox ở
 [`mediaconvert-sandbox-probe.md`](../runbooks/mediaconvert-sandbox-probe.md). Zone, DNSSEC và xác minh CloudFront của account làm một
 lần ở [`edge-setup.md`](../runbooks/edge-setup.md), [`platform-setup.md`](../runbooks/platform-setup.md).
@@ -380,8 +381,9 @@ và lưu lượng vượt hạn mức miễn phí tính tiền. Lý do:
   giao log (mỗi 5 phút) tới bucket tên bắt đầu `aws-waf-logs-`; bucket policy của Log Archive cho `delivery.logs.amazonaws.com` với
   `aws:SourceOrgID`, nên account env không cần quyền nào trên bucket.
 - Thứ tự gỡ theo tham chiếu: bản ghi DNS, delivery log, distribution (tắt, chờ `Deployed`, xoá), VPC origin (`CannotDeleteEntityWhileInUse`
-  khi còn dùng), ALB, target group, security group. ENI và SG `CloudFront-VPCOrigins-Service-SG` do CloudFront tạo không có thời điểm
-  mất trong tài liệu: script gỡ chờ hết chúng trước khi xoá mạng, `sweep.sh` liệt kê nếu còn. SG của ALB dựa vào prefix list chứ không
+  khi còn dùng), ALB, target group, security group. ENI và SG `CloudFront-VPCOrigins-Service-SG` do CloudFront tạo
+  mất sau VPC origin một lúc, thời điểm không có trong tài liệu; `sweep.sh` liệt kê SG còn sót thành một loại riêng,
+  xoá tay khi không còn VPC origin nào. SG của ALB dựa vào prefix list chứ không
   vào group đó: group nằm ngoài state và tài liệu VPC origins dặn không sửa. ALB, target group không mang tag
   `elbv2.k8s.aws/*`, vì `pre-destroy.sh` chờ hết load balancer mang tag đó.
 - Sót sau destroy dở: key group, public key và OAC không có tag (tìm theo tên; xoá distribution, rồi key group, rồi public key); gói

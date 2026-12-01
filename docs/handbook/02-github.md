@@ -13,7 +13,7 @@ khoá của một GitHub App nằm trong environment; promote prd và job plan �
 trên trang Settings mà không ai biết là một cổng bị mở lặng lẽ; với Terraform, lần `plan` sau thấy nó lệch.
 
 Phần này sống lâu, không theo buổi và không tạo tài nguyên AWS tính tiền. State nằm trong bucket state của management, nên áp nó cần cả
-đăng nhập AWS lẫn token GitHub. Cái provider không giữ được (giá trị secret, GitHub App, ba cài đặt không có resource) do một script đặt
+đăng nhập AWS lẫn token GitHub. Cái provider không giữ được (giá trị secret, GitHub App, cài đặt không có resource) do một script đặt
 và đọc lại; README của root liệt kê từng thứ và lý do.
 
 | Câu hỏi | Dịch vụ |
@@ -46,7 +46,7 @@ lệch. Cột phải là cái script `github/scripts/github-app.py` ghi một l�
 | `local.repositories` | `github/repositories.tf` | Một mục mỗi repo: cách merge, Dependabot alerts, action được phép |
 | Ruleset `main`, `owners`, tag | `github/rulesets.tf` | Luật của nhánh mặc định và tag; check bắt buộc chỉ nhận từ app GitHub Actions |
 | Environment và biến Actions | `github/environments.tf` | Nơi giữ khoá App và cổng duyệt; biến client ID, `SVP_TF_PLAN_ENVS` |
-| `github-app.py` | `github/scripts/`, chạy qua `make github-*` | Tạo App từ manifest, đặt khoá và secret, ghi ba cài đặt không có resource, đọc lại tất cả |
+| `github-app.py` | `github/scripts/`, chạy qua `make github-*` | Tạo App từ manifest, đặt khoá và secret, ghi cài đặt không có resource, đọc lại tất cả |
 | Manifest App | `github/apps/<tên>.json`, nơi đặt khoá ở `github/apps/destinations.json` | Tên, quyền, repo cài của từng App |
 
 ## Kịch bản thực tế
@@ -221,7 +221,8 @@ mới có thể đọc lại cài đặt khác đi và hiện thành thay đổi
   đọc lại sau mỗi `apply` sửa ruleset.
 - `github_actions_repository_permissions` có `prevent_destroy`: destroy đưa repo về cho phép mọi action. Thôi quản một tài nguyên dùng
   khối `removed` với `destroy = false`.
-- Import repo với provider 6.13.0 hiện hai trường chỉ sống trong state (`archive_on_destroy`, `ignore_vulnerability_alerts_during_read`).
+- Import repo với provider từ 6.13.0 (ghim trong [`versions.tf`](../../github/versions.tf)) hiện hai trường chỉ sống trong
+  state (`archive_on_destroy`, `ignore_vulnerability_alerts_during_read`).
 
 Làm và tra cứu:
 

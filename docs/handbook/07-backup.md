@@ -13,7 +13,8 @@ svp cần phần này vì backup tự động gốc của RDS nằm ngay trong a
 của nó. Một bản ở account khác, mã hoá bằng key khác, là đường lui khi mất cả account env.
 
 Nơi giữ bản sao sống suốt lab. Env chỉ sống trong buổi, nên lịch hằng đêm hiếm khi gặp tài nguyên nào; trong buổi, script diễn tập chạy
-cùng đường bằng job theo yêu cầu, đo thời gian khôi phục, rồi dọn phần trong account env trước khi gỡ env.
+cùng đường bằng job theo yêu cầu, đo thời gian khôi phục, rồi dọn phần trong account env trước khi gỡ env. Phí giữa các buổi chủ yếu là
+ba CMK (3 USD mỗi tháng) và lưu trữ bản copy; mỗi buổi thêm ~0,15 USD ở stg, ~0,34 USD ở prd (mục [Chi phí](#chi-phí)).
 
 | Câu hỏi | Dịch vụ |
 | --- | --- |
@@ -100,8 +101,10 @@ hệt, khác retention (35 ngày ở cả hai vault), lock (min 7, max 35) và O
   - `DeleteBackupVault` lỗi khi vault còn recovery point.
 - **Ở svp:** vault `svp-<env>` ở account env, `svp-stg-copy`, `svp-prd-copy` ở `svp-backup` (module
   [`backup-vault`](../../aws/modules/backup-vault/README.md)); role `svp-<env>-backup` (trust `backup.amazonaws.com` với
-  `aws:SourceAccount` là account env, bốn managed policy của AWS Backup); cross-account backup bật ở management; opt-in loại tài nguyên
-  ở management và account env ghi cả map, mọi loại `true`.
+  `aws:SourceAccount` là account env, managed policy của AWS Backup trong `local.backup_role_policies` của
+  [`aws/accounts/<env>/backup.tf`](../../aws/accounts/stg/backup.tf)); cross-account backup bật ở management; opt-in loại tài nguyên
+  ở management và account env ghi cả map từ một danh sách chung,
+  [`aws/backup-resource-types.json`](../../aws/backup-resource-types.json), mọi loại `true`.
 - **Phí theo:** GB-tháng lưu trữ ở vault (snapshot RDS theo giá snapshot RDS; S3 theo giá warm storage của AWS Backup), GB restore, request
   GET, LIST khi backup S3; copy chéo account cùng region tính lưu trữ ở account đích.
 - **Cố ý tắt:** continuous backup (PITR của AWS Backup): RDS đã có PITR gốc; copy sang region thứ hai: mất region nằm ngoài phạm vi;
@@ -251,14 +254,16 @@ cùng vault, role, retention. RPO 28 giờ của lịch (chu kỳ 24 giờ cộn
 - Opt-in loại tài nguyên có hai tầng: plan của Backup policy theo opt-in của management (đè opt-in của account, chỉ cho plan đó), plan cục
   bộ của account theo opt-in của chính account. Selection `svp-<env>-tagged` ghi cả loại tài nguyên lẫn tag, và khi đó AWS bỏ qua opt-in:
   plan của svp chọn RDS, bucket dù opt-in nói gì. Hai map vẫn bật mọi loại, đúng giá trị AWS đặt cho account bắt đầu dùng AWS Backup, và
-  `restore-drill.sh` kiểm opt-in `RDS`, `S3` của account env trước khi chạy job theo yêu cầu.
+  `restore-drill.sh` kiểm opt-in `RDS`, `S3` của account env trước khi chạy job theo yêu cầu. Resource ghi cả map, nên ba root (`aws/org`,
+  `aws/accounts/stg`, `aws/accounts/prd`) đọc chung `aws/backup-resource-types.json`: loại AWS thêm mà file chưa có thì plan của cả ba đòi
+  xoá khoá đó, sửa một file là đủ.
 - AWS Backup bỏ object đã sang Glacier Flexible Retrieval, Deep Archive: bản gốc `uploads` cũ hơn 30 ngày không có trong backup.
 - AWS Backup chỉ backup bucket có versioning, nên stg bật versioning cả hai bucket như prd (`media_versioning_enabled` của `stg.tfvars`).
   `media_force_destroy = true` của stg vẫn xoá mọi version và delete marker trước khi xoá bucket, nên stg không cần `teardown.tfvars`.
 - Role `svp-<env>-backup` không mang tiền tố `svp-security-`: statement `ProtectBaselineRoles` của SCP `svp-protect-baseline` khoá các
   role đó. Role chỉ gắn managed policy, không inline: AWS sửa chúng theo dịch vụ; cái giá là role dùng được mọi key của account qua các
   dịch vụ đó, và chỉ AWS Backup của đúng account assume được.
-- Mọi tài nguyên của `aws/backup` mang tag `Stack=backup`; script quét sót của buổi bỏ qua stack này.
+- Mọi tài nguyên của `aws/backup` mang tag `Stack=backup` và nằm ở `svp-backup`, account mà `sweep.sh` của buổi không quét.
 
 Làm và tra cứu:
 

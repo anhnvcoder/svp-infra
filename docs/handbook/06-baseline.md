@@ -113,7 +113,7 @@ RCP `svp-data-perimeter` chặn ([03. Tổ chức](03-org.md#resource-control-po
   (`kms:CallerAccount`, `kms:ViaService`), nên node group, Karpenter, bastion không cần thêm IAM. Tag `Stack=security-baseline` và alias
   là thứ SCP `svp-protect-baseline` dựa vào để chặn sửa key.
 - **Phí theo:** key-tháng (tăng ở hai lần xoay đầu), số request.
-- **Cố ý tắt:** dùng key này làm mặc định EBS: mọi account dùng `aws/ebs`. Key giữ ở stg, prd tới PR gỡ, không ở `us-east-1`.
+- **Cố ý tắt:** dùng key này làm mặc định EBS: mọi account dùng `aws/ebs`. Key chỉ có ở stg, prd, region nhà, không ở `us-east-1`.
 
 ### AWS Config (recorder)
 
@@ -137,7 +137,10 @@ RCP `svp-data-perimeter` chặn ([03. Tổ chức](03-org.md#resource-control-po
   - `StopLogging` của trail khớp `svp-security-trail`.
   - Đăng nhập console bằng root khớp `svp-security-root-signin`.
 - **Ở svp:** nhóm rule chung ở mọi account, nhóm `admin-*` theo `admin_events` (tắt ở stg, prd), rule phiên root, tổ chức và Identity
-  Center chỉ ở management; đích là bus `svp-security-events`, role `svp-security-forwarder`. Bảng rule:
+  Center chỉ ở management; đích là bus `svp-security-events`, role `svp-security-forwarder`. Ba rule `svp-security-admin-*` bỏ qua phiên
+  Terraform `OrganizationAccountAccessRole/svp-terraform` của account thành viên, nên apply mọi root qua role đó (baseline, security,
+  log-archive, backup) không gửi thư `admin-*`; `aws/org` chạy bằng phiên SSO ở management nên vẫn gửi; rule khác không lọc
+  phiên. Bảng rule:
   [tra cứu đường cảnh báo](../reference/security-alerts.md#rule-chuyển-sự-kiện); vì sao ở chương [05. Bảo mật](05-security.md).
 - **Phí theo:** sự kiện quản lý vào bus mặc định miễn phí; sự kiện gửi sang bus của account khác tính theo mỗi triệu.
 - **Cố ý tắt:** rule `admin-*` ở stg, prd: mỗi buổi tạo và xoá hàng chục role, key, bucket.
@@ -146,7 +149,7 @@ RCP `svp-data-perimeter` chặn ([03. Tổ chức](03-org.md#resource-control-po
 
 | Khoản | Đơn vị tính | Giữa các buổi | Trong buổi | Nguồn |
 | --- | --- | --- | --- | --- |
-| Hai CMK EBS | key-tháng, request | 1 USD mỗi key mỗi tháng tới khi gỡ, 0 sau đó | như giữa buổi | ADR-0078 phụ lục, dòng "Baseline account" |
+| Hai CMK EBS | key-tháng, request | 1 USD mỗi key mỗi tháng | như giữa buổi | ADR-0078 phụ lục, dòng "Baseline account" |
 | Config recorder (cùng khoản với bảng chương 05) | configuration item, đánh giá rule | ~0,3 USD mỗi tháng ở `svp-security` | 2–4,5 USD mỗi buổi một env bật `config_recording` | ADR-0078 phụ lục "Tháng không buổi"; ADR-0060 phụ lục §12 "Thêm mỗi buổi" |
 | EventBridge chéo account | triệu sự kiện | không có số đo | không có số đo | ADR-0060 phụ lục §12 "Bảng giá" |
 | S3 Block Public Access, EBS mã hoá mặc định | — | 0 | 0 | trang giá của dịch vụ |
@@ -249,7 +252,7 @@ Hub không chấm được control dựa trên rule Config. Cờ và cái giá:
   recorder của hai region; lịch sử đã giao vào bucket còn. Lần apply đó `svp-security-detection` báo
   `StopConfigurationRecorder`, `DeleteDeliveryChannel`, `DeleteConfigurationRecorder`. Rule `svp-security-detection`,
   `svp-security-denied-detection` vẫn đúng khi không recorder: chúng khớp lời gọi API do CloudTrail ghi.
-- Tài nguyên mang tag `Stack=security-baseline`; script quét sót của buổi bỏ qua stack này.
+- Tài nguyên mang tag `Stack=security-baseline`; `sweep.sh` của buổi in stack này là `kept`, không đếm là sót.
 
 Làm và tra cứu:
 

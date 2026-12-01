@@ -27,7 +27,8 @@ Mỗi account một việc; account của OU `Security` không có profile ghi, 
 | `svp-stg` | `Workloads/NonProd` | Env stg: nền sống lâu và một buổi | `aws/accounts/stg`, `aws/envs/stg`, `aws/gitops/stg` |
 | `svp-prd` | `Workloads/Prod` | Env prd: như stg, cỡ production, thêm SCP `svp-prod-guardrails` | `aws/accounts/prd`, `aws/envs/prd`, `aws/gitops/prd` |
 
-`aws/baseline` áp baseline bảo mật (S3 Block Public Access, EBS mã hoá mặc định, Config recorder, rule `svp-security-*`) vào mọi account.
+`aws/baseline` áp baseline bảo mật vào mọi account: S3 Block Public Access, EBS mã hoá mặc định, rule EventBridge `svp-security-*`
+chuyển sự kiện bảo mật về `svp-security`, và Config recorder ở account có cờ `config_recording` là `always` ([Cờ chi phí](#cờ-chi-phí)).
 Profile, biến account và region của mỗi root: [`operations.md`](../reference/operations.md#account-và-profile).
 
 ## Kiến trúc
@@ -114,6 +115,7 @@ flowchart LR
     ALB --> E[Pod Envoy<br/>target group svp-ENV-envoy]
     M --> S3[(Bucket media, OAC)]
     W -. log chuẩn v2 .-> L[(Bucket log CloudFront<br/>account Log Archive)]
+    M -. log chuẩn v2, gói trả theo dùng .-> L
 ```
 
 #### Đường tới API EKS
@@ -211,23 +213,27 @@ flowchart LR
 
 #### Thứ tự gỡ
 
-Thứ Kubernetes tạo trong account đi trước, khi controller tạo ra nó còn chạy; cluster đi trước mạng. `pre-destroy.sh` xoá luật và
-Alertmanager của AMP (CR của ACK, khi ACK còn chạy), Application workload, job MediaConvert còn dở (huỷ, khi `media-worker` đã gỡ) và
-Gateway (target của Envoy trong target group edge), PVC (volume EBS), rồi NodePool và EC2NodeClass (Karpenter drain và tắt node của nó,
-trần `terminationGracePeriod`), rồi controller nền tảng, để lại tới bước cuối các Application nền tảng vì finalizer và webhook của chúng
-cần cho việc xoá object của workload. Root gitops gỡ qua tunnel; `restore-drill.sh <env> cleanup` gỡ tag `Backup`, chờ job AWS Backup và
-xoá recovery point của vault env đã có bản copy (`tf.sh` từ chối destroy root env tới khi nó xong sau apply cuối); root env gỡ edge (bản
-ghi DNS, ba distribution, VPC origin, ALB, web ACL), cluster, node group hệ thống, dịch vụ dữ liệu, endpoint interface, rồi VPC;
-`tf.sh <env> account` đóng phần của cờ `session` (workspace AMG và tham số SSM của nó); `sweep.sh` tìm phần còn sót (instance, launch
-template, instance profile của Karpenter, ENI và security group mà CloudFront tạo cho VPC origin cả, rule groups namespace của AMP, queue
-MediaConvert, role MediaConvert, recovery point, job và vault của AWS Backup). Bước gỡ: runbook buổi.
+Thứ Kubernetes tạo trong account đi trước, khi controller tạo ra nó còn chạy; cluster đi trước mạng. `pre-destroy.sh` bỏ sync tự động
+và finalizer của `svp-root`, `svp-apps` rồi xoá chúng cùng ApplicationSet `svp-bootstrap` (không xoá dây chuyền), để không gì dựng lại
+thứ bị xoá sau đó; tiếp theo xoá luật và Alertmanager của AMP (CR của ACK, khi ACK còn chạy), Application workload, job MediaConvert còn
+dở (huỷ, khi `media-worker` đã gỡ) và Gateway (target của Envoy trong target group edge), PVC (volume EBS), rồi NodePool và EC2NodeClass
+(Karpenter drain và tắt node của nó, trần `terminationGracePeriod`); cuối cùng `svp-cluster` và các Application nền tảng, giữ tới bước
+cuối vì finalizer và webhook của chúng cần cho việc xoá object của workload. Root gitops gỡ qua tunnel; env có file gỡ bảo vệ trong
+`env_table` (prd) áp `tf.sh <env> env apply --teardown`; `restore-drill.sh <env> cleanup` gỡ tag `Backup`, chờ job AWS Backup và xoá
+recovery point của vault env đã có bản copy (`tf.sh` từ chối destroy root env tới khi nó xong sau apply cuối); root env gỡ edge (bản ghi
+DNS, ba distribution, VPC origin, ALB, web ACL), cluster, node group hệ thống, dịch vụ dữ liệu, endpoint interface, rồi VPC;
+`tf.sh <env> account` đóng phần của cờ `session` (workspace AMG và tham số SSM của nó); `sweep.sh` liệt kê đồ sót theo từng loại tài
+nguyên (danh sách loại ở cuối [`sweep.sh`](../../aws/scripts/sweep.sh)), cả thứ ngoài state như instance, launch template của Karpenter
+hay ENI và security group mà CloudFront tạo cho VPC origin. Bước gỡ: runbook buổi.
 
 ```mermaid
 flowchart TD
-    A["pre-destroy.sh 1-3: luật AMP của ACK, Application workload, job MediaConvert, Gateway, TargetGroupBinding, PVC"] --> B["pre-destroy.sh 4: NodePool, EC2NodeClass; chờ hết NodeClaim, instance"]
+    A0["pre-destroy.sh 1: ApplicationSet svp-bootstrap, Application svp-root, svp-apps (không xoá dây chuyền)"] --> A
+    A["pre-destroy.sh 2-3: luật AMP của ACK, Application workload, job MediaConvert, Gateway, TargetGroupBinding, PVC"] --> B["pre-destroy.sh 4: NodePool, EC2NodeClass; chờ hết NodeClaim, instance"]
     B --> C["pre-destroy.sh 5: svp-cluster, controller nền tảng (Karpenter cuối cùng)"]
     C --> D["tf.sh ENV gitops destroy: Argo CD, namespace (qua tunnel)"]
-    D --> X["restore-drill.sh ENV cleanup: gỡ tag Backup, chờ job, xoá recovery point đã có bản copy; ghi mốc backup-drained (dấu cho phép env destroy)"]
+    D --> T["tf.sh ENV env plan --teardown, apply --teardown: gỡ bảo vệ xoá (prd; stg bỏ qua)"]
+    T --> X["restore-drill.sh ENV cleanup: gỡ tag Backup, chờ job, xoá recovery point đã có bản copy; ghi mốc backup-drained (dấu cho phép env destroy)"]
     X --> E["tf.sh ENV env destroy: DNS, distribution, VPC origin, ALB edge, web ACL; cluster EKS, node group system, Karpenter"]
     E --> F["cùng destroy: RDS, MSK, ElastiCache, transcode, bastion, endpoint interface, VPC, NAT"]
     F --> H["tf.sh ENV account plan --close, apply: workspace AMG khi managed_grafana là session"]
@@ -238,7 +244,7 @@ flowchart TD
 
 | Khoản | Đơn vị tính | Giữa các buổi | Trong buổi | Nguồn |
 | --- | --- | --- | --- | --- |
-| Cả lab, mọi root | USD mỗi tháng, USD mỗi buổi | ~31 USD mỗi tháng (tháng đầu) tới ~39 USD (tháng thứ sáu) | buổi prd 4 giờ ~52,5–56,6 USD cộng phần chưa có số; buổi stg không có số đo tổng | ADR-0078 phụ lục, mục "Chi phí" |
+| Cả lab, mọi root | USD mỗi tháng, USD mỗi buổi | ~31 USD mỗi tháng (tháng đầu) tới ~39 USD (tháng thứ sáu) | buổi stg 4 giờ ước ~11,3–11,6 USD, buổi stg đo 5,46 USD (Cost Explorer, không gồm KMS); buổi prd 4 giờ ~52,5–56,6 USD cộng phần chưa có số | ADR-0078 phụ lục, mục "Chi phí"; bảng dịch vụ của chương 15 |
 
 Phí của từng root, mỗi số kèm nguồn: chương [15. Chi phí](15-cost.md).
 
