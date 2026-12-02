@@ -73,10 +73,11 @@ chừng. `--to <n>` nhận 1, 2, 4, 8 và đi cùng `--from` (`--from 2 --to 4`)
 
 Exit: `0` khi thang đo đã chạy tới cuối (một bậc trượt là kết quả, không phải lỗi script; dòng `FAIL level <n>` nêu lý do), `1` khi smoke,
 seed hay công cụ của một bậc hỏng (cả khi hết hạn chờ mà lần đọc Job cuối cùng lỗi, như phiên SSO hết hạn hay mất mạng: bậc ghi `error`,
-không phải `fail`, Job để nguyên; `AWS_PROFILE=anhnv-sso aws --no-cli-pager sso login --region us-east-1` rồi `measure.sh stg --from <n>` (thêm `--to 1`
-nếu buổi chạy `--to 1`, như dòng gợi ý script in), script xoá Job đó trước khi chạy lại bậc), `3` khi một node của lúc bắt đầu bậc mất hay `NotReady` giữa bậc (**Spot bị thu hồi**, dòng `note
-node(s) …`): bậc đó ghi `interrupted`, **không tính là hệ thống trượt**. Còn thời gian (dưới mốc 3 giờ) thì chạy lại từ bậc đó, không
-smoke, không seed (buổi chạy `--to 1` giữ `--to 1`, như dòng gợi ý script in):
+không phải `fail`, Job để nguyên; `AWS_PROFILE=anhnv-sso aws --no-cli-pager sso login --region us-east-1` rồi `measure.sh stg --from <n>`
+(thêm `--to 1` nếu buổi chạy `--to 1`, như dòng gợi ý script in), script xoá Job đó trước khi chạy lại bậc), `3` khi một node của lúc bắt
+đầu bậc mất hay `NotReady` giữa bậc (**Spot bị thu hồi**, dòng `note node(s) …`): bậc đó ghi `interrupted`, **không tính là hệ thống
+trượt**. Còn thời gian (dưới mốc 3 giờ) thì chạy lại từ bậc đó, không smoke, không seed (buổi chạy `--to 1` giữ `--to 1`, như dòng gợi ý
+script in):
 
 ```sh
 aws/scripts/measure.sh stg --from <n>
