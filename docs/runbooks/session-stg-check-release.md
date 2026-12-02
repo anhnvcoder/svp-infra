@@ -9,8 +9,9 @@
 >   ECR. `lõi`: smoke, commit status, deploy qua GitOps, migration, xác thực qua CloudFront, image; `chuẩn ngành`: seed và thang k6,
 >   dashboard. Cờ cần bật: `managed_grafana` `session` cho
 >   dashboard SLO; các phép còn lại không cần cờ.
-> - **Khi nào và bao lâu:** sau bước 15, tunnel mở. `measure.sh stg --smoke` chạy đầu tiên; thang k6 chạy tới mốc 3 giờ của buổi và các
->   phép sau smoke làm trong lúc chờ bậc k6. Hạn từng phép ở dòng `Loại:` của nó.
+> - **Khi nào và bao lâu:** sau bước 15, tunnel mở. `measure.sh stg --smoke` chạy đầu tiên; thang k6 chạy tới mốc 3 giờ của buổi (hay
+>   tới bậc của `--to`). Các phép chỉ đọc làm trong lúc chờ bậc k6; Deploy qua GitOps đổi release nên chạy sau khi thang dừng. Hạn từng
+>   phép ở dòng `Loại:` của nó.
 > - **Phí trong lúc chạy:** phép `lõi` không tốn thêm; seed, thang k6 và dashboard là khoản `chuẩn ngành` ghi ở dòng `Loại:` của từng
 >   mục ([Giới hạn](session-stg.md#giới-hạn)).
 
