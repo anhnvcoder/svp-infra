@@ -234,10 +234,10 @@ Ba file không chạy riêng: [`lib.sh`](#libsh-profilessh-teststestlibsh) (hàm
 - **Lệnh:** `aws/scripts/measure.sh [--print] stg|prd [[--from 1|2|4|8] [--to 1|2|4|8] | --smoke]`.
 - **Đầu vào:** tunnel, `SVP_SESSION_DIR`, repo code.
 - **Trong AWS:** smoke đi luồng đầu-cuối qua API như một người dùng; seed thêm video; thang k6 chạy Job trong cluster. Kết quả vào
-  `k6-levels.tsv` và timeline (`smoke-ok`, `seed-ok`, `k6-<n>-start`, `k6-<n>-end`).
+  `k6-levels.tsv` và timeline (`smoke-ok`, `seed-ok`, `k6-<n>-start`, `k6-<n>-end`, `k6-<n>-error`, `measure-cut`, `measure-end`).
 - **Output đúng:** `ok smoke passed through https://api.<domain>`; với `--smoke` thêm `ok --smoke: no seed, no k6 ladder`.
 - **Đỏ thì:** exit 1 khi smoke, seed hay công cụ của một mức đỏ; exit 3 khi một mức bị gián đoạn (node Spot rời đi): `measure.sh stg --from
-  <n>` chạy lại từ mức đó. Mức đỏ (ngưỡng không đạt) là kết quả đo, exit 0.
+  <n>` chạy lại từ mức đó, giữ `--to <m>` của lượt đầu (`--from <n> --to <m>`). Mức đỏ (ngưỡng không đạt) là kết quả đo, exit 0.
 - **Chạy lại:** an toàn; `--from` bỏ smoke và seed; `--to <n>` dừng thang sau bậc n (đạt hay trượt, exit 0, ghi `measure-end`). Đo dừng
   ở mốc 3 giờ sau `session-start`.
 - **Test:** `session-test.sh`.

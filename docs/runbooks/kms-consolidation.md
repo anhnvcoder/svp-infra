@@ -288,16 +288,19 @@ done
   và volume EBS dùng key qua grant, nên key không grant nào là key không tài nguyên nào của các dịch vụ đó còn dùng.
 - **Kiểm thêm:** CloudTrail của account ghi mọi lời gọi KMS; lệnh sau in lời gọi dùng key observability (log group không dùng grant).
   `lookup-events` nhận đúng một `--lookup-attributes`, nên lệnh giữ ResourceName và lọc theo EventName ở phía client: `DescribeKey` của
-  khối trên và `DescribeKey`, `GetKeyPolicy` của plan CI cũng ghi vào key, nhưng không phải việc dùng key:
+  khối trên và `DescribeKey`, `GetKeyPolicy` của plan CI cũng ghi vào key, nhưng không phải việc dùng key. Không có `--start-time`,
+  CloudTrail trả 90 ngày nên có dòng cũ trước mốc; `retention_end` là giờ UTC apply bước 3 cộng retention của log group (stg 7 ngày,
+  prd 30 ngày), dạng `2026-01-31T00:00:00Z`, đặt trước khối này:
 
 ```sh
 AWS_PROFILE=anhnv-stg-ro aws --no-cli-pager cloudtrail lookup-events --region ap-southeast-1 \
+  --start-time "$retention_end" \
   --lookup-attributes "AttributeKey=ResourceName,AttributeValue=arn:aws:kms:ap-southeast-1:${SVP_AWS_STG_ACCOUNT_ID}:key/${obs}" \
   --query "Events[?starts_with(EventName, 'Encrypt') || starts_with(EventName, 'Decrypt') || starts_with(EventName, 'GenerateDataKey') || starts_with(EventName, 'ReEncrypt') || EventName == 'CreateGrant'].[EventTime,EventName]" \
   --output text
 ```
 
-- **Mong đợi:** không dòng nào mới hơn mốc retention trên (output rỗng nếu không ai dùng key từ mốc đó). Đủ cả hai env thì dán output
+- **Mong đợi:** output rỗng: không ai dùng key từ `retention_end`. Đủ cả hai env thì dán output
   để mở PR gỡ block của sáu key; apply PR đó lên lịch xoá key (30 ngày chờ).
 
 ## Khi một bước đỏ

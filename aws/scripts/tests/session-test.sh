@@ -2471,6 +2471,11 @@ expect "measure.sh: a node lost during a level exits 3" test "$rc" = 3
 expect "measure.sh: that level is interrupted, not failed" test "$(cut -f2 "$SVP_SESSION_DIR/k6-levels.tsv")" = interrupted
 expect "measure.sh --from 2: no smoke, no seed, no level 1" test -z "$(grep -E 'eks-smoke|eks-seed|--pods 1 ' "$log")"
 expect "measure.sh: the lost node is named" grep -q 'ip-10-0-1-1' "$SVP_SESSION_DIR/k6-2/lost"
+start_measure stg
+rc=0
+FAKE_NODE_LOST=1 bash "$here/measure.sh" stg --from 2 --to 4 >"$work/measure.out" 2>&1 || rc=$?
+expect "measure.sh: the interrupted level's rerun command keeps --to" \
+  sh -c '[ "$2" = 3 ] && grep -q "Run again: aws/scripts/measure.sh stg --from 2 --to 4$" "$1"' _ "$work/measure.out" "$rc"
 rm -f "$state/node-calls"
 FAKE_K6_FAIL_AT=4 bash "$here/measure.sh" stg --from 2 >"$work/measure.out" 2>&1 || bad "measure.sh --from 2 again exits 0"
 expect "measure.sh --from 2 again: level 2 passes, level 4 fails" \
@@ -2501,6 +2506,11 @@ expect "measure.sh: the unread Job is not deleted (one delete, before the level'
   sh -c '[ "$(grep -c "^run\.sh .* delete$" "$1")" = 1 ] && [ "$(grep -n "^run\.sh " "$1" | tail -n 1 | grep -c -- "--pods 1 .*start$")" = 1 ]' _ "$log"
 expect "measure.sh: no logs read and no level after the error" test -z "$(grep -E 'run\.sh .* logs$|--pods 2 ' "$log")"
 expect "measure.sh: no measure-end after the error" no_mark measure-end
+start_measure stg
+rc=0
+FAKE_JOB_DOWN=1 SVP_MEASURE_LEVEL_LIMIT=1 bash "$here/measure.sh" stg --from 1 --to 2 >"$work/measure.out" 2>&1 || rc=$?
+expect "measure.sh: the error's rerun command keeps --to" \
+  sh -c '[ "$2" = 1 ] && grep -q "run again: aws/scripts/measure.sh stg --from 1 --to 2$" "$1"' _ "$work/measure.out" "$rc"
 clear_log
 expect "measure.sh stops on another account before any other command" \
   sh -c '! FAKE_ACCOUNT=000000000000 bash "$1/measure.sh" stg >/dev/null 2>&1 && [ -s "$2" ] && ! grep -qv "^aws sts get-caller-identity " "$2"' _ "$here" "$log"
@@ -2523,7 +2533,9 @@ expect "measure.sh --from 2 --to 4: levels 2 and 4 only, no smoke, no seed" \
 start_measure stg
 expect "measure.sh --from 4 --to 2 refuses before any command, with the order" \
   sh -c '! bash "$1/measure.sh" stg --from 4 --to 2 >"$3" 2>&1 && grep -q "^FAIL  --from 4 is above --to 2" "$3" && [ ! -s "$2" ]' _ "$here" "$log" "$work/measure.out"
-expect "measure.sh --to takes only 1, 2, 4 or 8" sh -c '! bash "$1/measure.sh" stg --to 3 >/dev/null 2>&1 && ! bash "$1/measure.sh" stg --to >/dev/null 2>&1' _ "$here"
+expect "measure.sh --to takes only 1, 2, 4 or 8" \
+  sh -c '! bash "$1/measure.sh" stg --to 3 >"$2" 2>&1 && grep -q "^FAIL  usage: .*\[--to 1|2|4|8\]" "$2" &&
+    ! bash "$1/measure.sh" stg --to >"$2" 2>&1 && grep -q "^FAIL  usage: " "$2"' _ "$here" "$work/measure.out"
 expect "measure.sh --smoke takes no --to" \
   sh -c '! bash "$1/measure.sh" stg --smoke --to 1 >"$3" 2>&1 && ! bash "$1/measure.sh" stg --to 1 --smoke >/dev/null 2>&1 && grep -q "^FAIL  --smoke takes no --from or --to" "$3" && [ ! -s "$2" ]' _ "$here" "$log" "$work/measure.out"
 
@@ -2545,8 +2557,10 @@ start_measure prd
 expect "measure.sh prd runs the smoke alone" bash "$here/measure.sh" prd >"$work/measure.out" 2>&1
 expect "measure.sh prd: smoke through its domain, no seed, no k6" \
   sh -c 'grep -q "make .* eks-smoke CONTEXT=svp-prd DOMAIN=aws.svp.example " "$1" && ! grep -qE "eks-seed|run\.sh" "$1"' _ "$log"
-expect "measure.sh prd --from refuses: no ladder" sh -c '! bash "$1/measure.sh" prd --from 2 >/dev/null 2>&1' _ "$here"
-expect "measure.sh prd --to refuses: no ladder" sh -c '! bash "$1/measure.sh" prd --to 1 >/dev/null 2>&1' _ "$here"
+expect "measure.sh prd --from refuses: no ladder" \
+  sh -c '! bash "$1/measure.sh" prd --from 2 >"$2" 2>&1 && grep -q "^FAIL  --from, --to: prd runs no k6 ladder" "$2"' _ "$here" "$work/measure.out"
+expect "measure.sh prd --to refuses: no ladder" \
+  sh -c '! bash "$1/measure.sh" prd --to 1 >"$2" 2>&1 && grep -q "^FAIL  --from, --to: prd runs no k6 ladder" "$2"' _ "$here" "$work/measure.out"
 start_measure prd
 expect "measure.sh prd refuses while the tunnel is closed, before the smoke" \
   sh -c '! FAKE_TUNNEL=closed bash "$1/measure.sh" prd >/dev/null 2>&1 && ! grep -q "^make " "$2"' _ "$here" "$log"

@@ -44,8 +44,8 @@ aws/scripts/measure.sh stg --smoke
 
 Script kiểm account và tunnel như mọi bước của buổi, chạy `make eks-smoke CONTEXT=svp-stg DOMAIN=<domain>` rồi ghi mốc `smoke-ok`
 vào `timeline.tsv`; không seed, không thang k6. Mong dòng cuối `smoke: all steps passed` của `make`, rồi `ok    --smoke: no seed, no k6
-ladder`; dòng `FAIL`: dán ~30 dòng cuối. `session.sh check` luôn chạy lệnh này; buổi bật thang đo vẫn chạy smoke qua `check` và
-Deploy qua GitOps, rồi `measure.sh stg` chạy smoke lần nữa ở đầu.
+ladder`; dòng `FAIL`: dán ~30 dòng cuối. `session.sh check` luôn chạy lệnh này; buổi bật thang đo thì `measure.sh stg` chạy smoke lần nữa
+ở đầu, trước khi seed; Deploy qua GitOps chạy sau khi thang dừng.
 
 ## Seed và thang k6
 
