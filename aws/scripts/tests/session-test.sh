@@ -2506,6 +2506,28 @@ expect "measure.sh stops on another account before any other command" \
   sh -c '! FAKE_ACCOUNT=000000000000 bash "$1/measure.sh" stg >/dev/null 2>&1 && [ -s "$2" ] && ! grep -qv "^aws sts get-caller-identity " "$2"' _ "$here" "$log"
 
 start_measure stg
+bash "$here/measure.sh" stg --to 1 >"$work/measure.out" 2>&1 || bad "measure.sh stg --to 1 exits 0 ($(tail -n 3 "$work/measure.out"))"
+expect "measure.sh --to 1: smoke, seed, level 1, then it stops" \
+  sh -c 'grep -q "eks-smoke" "$1" && grep -q "eks-seed" "$1" && grep -q -- "--pods 1 .*start" "$1" && ! grep -q -- "--pods 2" "$1"' _ "$log"
+expect "measure.sh --to 1: k6-1-end and measure-end marked, no k6-2-start" \
+  sh -c 'cut -f3 "$1/timeline.tsv" | tr "\n" " " | grep -q "k6-1-end measure-end $" && ! grep -q "k6-2-start" "$1/timeline.tsv"' _ "$SVP_SESSION_DIR"
+expect "measure.sh --to 1: only level 1 in k6-levels.tsv" test "$(cut -f1,2 "$SVP_SESSION_DIR/k6-levels.tsv" | tr '\t\n' ': ')" = "1:pass "
+start_measure stg
+FAKE_K6_FAIL_AT=1 bash "$here/measure.sh" stg --to 1 >"$work/measure.out" 2>&1 || bad "measure.sh stg --to 1 with a failed level exits 0"
+expect "measure.sh --to 1: a failed level 1 is a result, measure-end marked" \
+  sh -c 'cut -f1,2 "$1/k6-levels.tsv" | tr "\t\n" ": " | grep -q "^1:fail $" && grep -q "measure-end" "$1/timeline.tsv"' _ "$SVP_SESSION_DIR"
+start_measure stg
+bash "$here/measure.sh" stg --from 2 --to 4 >"$work/measure.out" 2>&1 || bad "measure.sh stg --from 2 --to 4 exits 0 ($(tail -n 3 "$work/measure.out"))"
+expect "measure.sh --from 2 --to 4: levels 2 and 4 only, no smoke, no seed" \
+  sh -c 'cut -f1,2 "$1/k6-levels.tsv" | tr "\t\n" ": " | grep -q "^2:pass 4:pass $" && ! grep -qE "eks-smoke|eks-seed|--pods (1|8) " "$2"' _ "$SVP_SESSION_DIR" "$log"
+start_measure stg
+expect "measure.sh --from 4 --to 2 refuses before any command, with the order" \
+  sh -c '! bash "$1/measure.sh" stg --from 4 --to 2 >"$3" 2>&1 && grep -q "^FAIL  --from 4 is above --to 2" "$3" && [ ! -s "$2" ]' _ "$here" "$log" "$work/measure.out"
+expect "measure.sh --to takes only 1, 2, 4 or 8" sh -c '! bash "$1/measure.sh" stg --to 3 >/dev/null 2>&1 && ! bash "$1/measure.sh" stg --to >/dev/null 2>&1' _ "$here"
+expect "measure.sh --smoke takes no --to" \
+  sh -c '! bash "$1/measure.sh" stg --smoke --to 1 >"$3" 2>&1 && ! bash "$1/measure.sh" stg --to 1 --smoke >/dev/null 2>&1 && grep -q "^FAIL  --smoke takes no --from or --to" "$3" && [ ! -s "$2" ]' _ "$here" "$log" "$work/measure.out"
+
+start_measure stg
 expect "measure.sh stg --smoke runs the smoke alone" bash "$here/measure.sh" stg --smoke >"$work/measure.out" 2>&1
 expect "measure.sh stg --smoke: smoke through its domain, no seed, no k6" \
   sh -c 'grep -q "make .* eks-smoke CONTEXT=svp-stg DOMAIN=stg.aws.svp.example " "$1" && ! grep -qE "eks-seed|eks-rl-reset|run\.sh" "$1"' _ "$log"
@@ -2524,6 +2546,7 @@ expect "measure.sh prd runs the smoke alone" bash "$here/measure.sh" prd >"$work
 expect "measure.sh prd: smoke through its domain, no seed, no k6" \
   sh -c 'grep -q "make .* eks-smoke CONTEXT=svp-prd DOMAIN=aws.svp.example " "$1" && ! grep -qE "eks-seed|run\.sh" "$1"' _ "$log"
 expect "measure.sh prd --from refuses: no ladder" sh -c '! bash "$1/measure.sh" prd --from 2 >/dev/null 2>&1' _ "$here"
+expect "measure.sh prd --to refuses: no ladder" sh -c '! bash "$1/measure.sh" prd --to 1 >/dev/null 2>&1' _ "$here"
 start_measure prd
 expect "measure.sh prd refuses while the tunnel is closed, before the smoke" \
   sh -c '! FAKE_TUNNEL=closed bash "$1/measure.sh" prd >/dev/null 2>&1 && ! grep -q "^make " "$2"' _ "$here" "$log"
