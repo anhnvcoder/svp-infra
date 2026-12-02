@@ -28,26 +28,47 @@
 # Results: k6-levels.tsv (level, result, reason) and the timeline; exit 0 once the ladder has ended (a failed level is a
 # result), 1 when the smoke, the seed or a level's tooling failed (error), 3 on a level interrupted.
 
+# --to <n>: the ladder ends after level n, pass or fail: no later level starts, measure-end is marked as when the ladder
+# runs out, exit 0. A rehearsal needing one level is not cut mid-level by Ctrl-C. --from <n> --to <m>: levels n to m.
+
 # --smoke: the same account and tunnel checks, then the smoke alone, no seed and no ladder: the core path of a
 # session. The seed and the ladder are opt-in.
 
-# Usage: aws/scripts/measure.sh [--print] stg|prd [--from 1|2|4|8 | --smoke]
+# Usage: aws/scripts/measure.sh [--print] stg|prd [[--from 1|2|4|8] [--to 1|2|4|8] | --smoke]
 set -euo pipefail
 
 # shellcheck source=aws/scripts/lib.sh
 . "$(dirname "$0")/lib.sh"
 printing && shift
-usage="usage: $(basename "$0") [--print] $(env_names session) [--from 1|2|4|8 | --smoke]"
+usage="usage: $(basename "$0") [--print] $(env_names session) [[--from 1|2|4|8] [--to 1|2|4|8] | --smoke]"
 env_arg "${1:-}"
 from=
+to=
 smoke_only=
-case "${2:-} ${3:-}" in
-  ' ') ;;
-  '--smoke ') smoke_only=1 ;;
-  '--from 1' | '--from 2' | '--from 4' | '--from 8') from=$3 ;;
-  *) fail "$usage" ;;
-esac
-[ $# -le 3 ] || fail "$usage"
+shift
+while [ $# -gt 0 ]; do
+  case $1 in
+    --smoke)
+      smoke_only=1
+      shift
+      ;;
+    --from | --to)
+      [ $# -ge 2 ] || fail "$usage"
+      case $2 in 1 | 2 | 4 | 8) ;; *) fail "$usage" ;; esac
+      if [ "$1" = --from ]; then
+        [ -z "$from" ] || fail "$usage"
+        from=$2
+      else
+        [ -z "$to" ] || fail "$usage"
+        to=$2
+      fi
+      shift 2
+      ;;
+    *) fail "$usage" ;;
+  esac
+done
+[ -z "$smoke_only" ] || [ -z "$from$to" ] || fail "--smoke takes no --from or --to: $usage"
+[ -z "$from" ] || [ -z "$to" ] || [ "$from" -le "$to" ] || fail "--from $from is above --to $to: the ladder runs upward, 1 2 4 8"
 session_dir
 
 levels="1 2 4 8"
@@ -193,7 +214,7 @@ level() {
 step "measure.sh: the account of profile $profile"
 check_account
 need_tunnel
-[ -n "$ladder" ] || [ -z "$from" ] || fail "--from: $env_name runs no k6 ladder (env_table of lib.sh), only the smoke"
+[ -n "$ladder" ] || [ -z "$from$to" ] || fail "--from, --to: $env_name runs no k6 ladder (env_table of lib.sh), only the smoke"
 
 if [ -z "$from" ]; then
   step "measure.sh: smoke"
@@ -236,22 +257,26 @@ for n in $levels; do
     break
   fi
   level "$n"
-  printing && continue
+  if printing; then
+    [ "$n" != "$to" ] || break
+    continue
+  fi
   printf '%s\t%s\t%s\n' "$n" "$result" "$reason" >>"$session/k6-levels.tsv"
   case $result in
     pass) ok "level $n: $reason"; highest=$n ;;
     interrupted)
-      note "level $n interrupted: $reason; not a failure of the system. Run again: aws/scripts/measure.sh $env_name --from $n"
+      note "level $n interrupted: $reason; not a failure of the system. Run again: aws/scripts/measure.sh $env_name --from $n${to:+ --to $to}"
       exit 3
       ;;
     error)
-      fail "level $n: $reason; its Job is left as it is. Once AWS_PROFILE=$profile aws sts get-caller-identity --region $region answers (AWS_PROFILE=$profile aws sso login), run again: aws/scripts/measure.sh $env_name --from $n"
+      fail "level $n: $reason; its Job is left as it is. Once AWS_PROFILE=$profile aws sts get-caller-identity --region $region answers (AWS_PROFILE=$profile aws sso login), run again: aws/scripts/measure.sh $env_name --from $n${to:+ --to $to}"
       ;;
     *)
       printf 'FAIL  level %s: %s\n' "$n" "$reason"
       break
       ;;
   esac
+  [ "$n" != "$to" ] || break
 done
 printing && exit 0
 mark measure-end

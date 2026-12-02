@@ -54,7 +54,11 @@ Spot mà Karpenter dựng cho tải (chưa có số riêng ở phụ lục nào)
 
 ```sh
 aws/scripts/measure.sh stg
+aws/scripts/measure.sh stg --to 1
 ```
+
+Dòng thứ hai là buổi diễn tập chỉ cần bậc 1: smoke, seed, bậc 1 rồi dừng (`k6-1-end`, `measure-end`, exit 0), không bậc nào bị cắt giữa
+chừng. `--to <n>` nhận 1, 2, 4, 8 và đi cùng `--from` (`--from 2 --to 4`); không đi cùng `--smoke`.
 
 1. `make eks-smoke CONTEXT=svp-stg DOMAIN=<domain>`: smoke của mục trên.
 2. `make eks-seed`: ≥ 30 video `READY` trong `GET /feed/explore` (k6 profile `cloud` đọc chúng).
@@ -69,13 +73,15 @@ aws/scripts/measure.sh stg
 
 Exit: `0` khi thang đo đã chạy tới cuối (một bậc trượt là kết quả, không phải lỗi script; dòng `FAIL level <n>` nêu lý do), `1` khi smoke,
 seed hay công cụ của một bậc hỏng (cả khi hết hạn chờ mà lần đọc Job cuối cùng lỗi, như phiên SSO hết hạn hay mất mạng: bậc ghi `error`,
-không phải `fail`, Job để nguyên; `AWS_PROFILE=anhnv-sso aws --no-cli-pager sso login --region us-east-1` rồi `measure.sh stg --from <n>`,
-script xoá Job đó trước khi chạy lại bậc), `3` khi một node của lúc bắt đầu bậc mất hay `NotReady` giữa bậc (**Spot bị thu hồi**, dòng `note
-node(s) …`): bậc đó ghi `interrupted`, **không tính là hệ thống trượt**. Còn thời gian (dưới mốc 3 giờ) thì chạy lại từ bậc đó, không
-smoke, không seed:
+không phải `fail`, Job để nguyên; `AWS_PROFILE=anhnv-sso aws --no-cli-pager sso login --region us-east-1` rồi `measure.sh stg --from <n>`
+(thêm `--to 1` nếu buổi chạy `--to 1`, như dòng gợi ý script in), script xoá Job đó trước khi chạy lại bậc), `3` khi một node của lúc bắt
+đầu bậc mất hay `NotReady` giữa bậc (**Spot bị thu hồi**, dòng `note node(s) …`): bậc đó ghi `interrupted`, **không tính là hệ thống
+trượt**. Còn thời gian (dưới mốc 3 giờ) thì chạy lại từ bậc đó, không smoke, không seed (buổi chạy `--to 1` giữ `--to 1`, như dòng gợi ý
+script in):
 
 ```sh
 aws/scripts/measure.sh stg --from <n>
+aws/scripts/measure.sh stg --from <n> --to 1
 ```
 
 Dán lại: `cat $SVP_SESSION_DIR/k6-levels.tsv`, dòng `ok highest level …`, và với mỗi bậc `jq -c .
