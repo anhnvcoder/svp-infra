@@ -212,7 +212,7 @@ ngành](../runbooks/session-stg.md#phép-kiểm-lõi-và-chuẩn-ngành)). Khôn
 | [Service mesh](../runbooks/session-stg-check-platform.md#service-mesh) | Istio ambient trên mọi node, mTLS STRICT | istiod, istio-cni, ztunnel đủ mọi node; pod `svp` redirection `enabled` | `kubectl` |
 | [Bảo vệ của account](../runbooks/session-stg-check-security.md#bảo-vệ-của-account-guardduty-flow-log-log-waf-quét-malware) (≥ 15 phút sau bước 15) | GuardDuty Runtime, flow log, log WAF, quét malware | add-on `ACTIVE`, coverage `HEALTHY`; flow log `ACTIVE`; log WAF che `authorization`, `cookie`; tag `NO_THREATS_FOUND` | GuardDuty → Runtime coverage; bucket của `svp-log-archive` |
 | [Uptime](../runbooks/session-stg-check-edge-media.md#uptime-probe-và-cảnh-báo) (≥ 30 phút sau `edge-healthy`) | Probe công khai qua CloudFront xanh suốt 30 phút | `probe_success`, `min_over_time` bằng `1`; không cảnh báo uptime | truy vấn AMP |
-| [Finding bảo mật](../runbooks/session-stg-drills.md#finding-bảo-mật-của-buổi-sau-bước-19-trước-bước-20) | Không finding mới trước khi gỡ (gỡ xong thì finding control của tài nguyên mất) | `FAIL no recovery point …` là đúng mong đợi (không diễn tập); GuardDuty không finding | GuardDuty → Findings ở hai region |
+| [Finding bảo mật](../runbooks/session-stg-drills.md#finding-bảo-mật-của-buổi-sau-bước-19-trước-bước-20) | Không finding mới trước khi gỡ (gỡ xong thì finding control của tài nguyên mất) | buổi không diễn tập: phần bản copy in `note  svp-stg-copy: no restore-drill-points.tsv …`; GuardDuty không finding | GuardDuty → Findings ở hai region |
 
 ### 9. Gỡ trong cluster và root gitops
 
@@ -308,9 +308,9 @@ Chương này không thêm dịch vụ nào; mục này là các chỗ quan sát
 
 ### Mốc `timeline.tsv`
 
-- **Làm gì:** mỗi script ghi mốc UTC của việc nó xong vào thư mục buổi: `session-start`, `env-apply-start`, `env-apply-end`,
-  `secrets-written`, `gitops-apply-end`, `observability-healthy`, `svp-root-healthy`, `edge-healthy`, `smoke-ok`, `pre-destroy-done`,
-  `gitops-destroy-end`, `backup-drained`, `env-destroy-end`, `account-close-applied`.
+- **Làm gì:** mỗi script ghi mốc UTC của việc nó xong vào `timeline.tsv` của thư mục buổi (ví dụ `session-start`, `env-apply-end`,
+  `edge-healthy`, `env-destroy-end`); danh sách đủ ở [Mở terminal của runbook buổi](../runbooks/session-stg.md#mở-terminal) (đoạn "Thư mục
+  buổi chứa").
 - **Ở svp:** ba việc. Số đo: phút giữa hai mốc là thời gian của pha (số của phụ lục ADR-0084 lấy từ đây). Chạy tiếp: `session.sh` đọc mốc
   cuối và chạy từ bước đỏ. Chặn sai thứ tự: `tf.sh` từ chối plan destroy root gitops khi thiếu `pre-destroy-done`, root env khi thiếu
   `gitops-destroy-end` hay mốc cuối không phải `backup-drained`. Phép kiểm Uptime đếm 30 phút từ `edge-healthy`, không từ
