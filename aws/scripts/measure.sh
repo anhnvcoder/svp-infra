@@ -72,9 +72,11 @@ done
 session_dir
 
 levels="1 2 4 8"
+# Ramp + hold + 1 min down stays within the run budget of deploy/k6/cloud/render.sh of the code repository: the access
+# tokens setup() issues last 15 min, so a longer run ends on 401s and render.sh refuses it.
 ramp=2m
-hold=10m
-# Up to setup's end, 2 min up, 10 held, 1 down, the summaries: a level whose Job has not ended in 30 min is stuck.
+hold=8m
+# Up to setup's end, 2 min up, 8 held, 1 down, the summaries: a level whose Job has not ended in 30 min is stuck.
 # The self-test sets a few seconds.
 level_limit=${SVP_MEASURE_LEVEL_LIMIT:-1800}
 session_limit=10800

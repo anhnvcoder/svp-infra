@@ -1103,12 +1103,18 @@ printf '.env\n.k6/\n' >"$work/backend/.gitignore"
 cat >"$work/backend/deploy/k6/cloud/run.sh" <<'EOF'
 #!/usr/bin/env bash
 # Fake of the k6 Job's script: start records the pods, logs writes their summaries, failing from FAKE_K6_FAIL_AT pods.
+# start refuses ramp + hold + 1 min down over 660 s, as render.sh of the code repository does (token lifetime).
 echo "run.sh $*" >>"$FAKE_LOG"
-pods= cmd=
-while [ $# -gt 0 ]; do case $1 in --pods) pods=$2; shift 2 ;; --context|--domain|--ramp|--hold) shift 2 ;; *) cmd=$1; shift ;; esac; done
+pods= cmd= ramp=3m hold=7m
+while [ $# -gt 0 ]; do case $1 in --pods) pods=$2; shift 2 ;; --ramp) ramp=$2; shift 2 ;; --hold) hold=$2; shift 2 ;;
+  --context|--domain) shift 2 ;; *) cmd=$1; shift ;; esac; done
+seconds() { case $1 in *h) echo $((${1%h} * 3600)) ;; *m) echo $((${1%m} * 60)) ;; *s) echo "${1%s}" ;; esac; }
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 case $cmd in
-  start) echo "$pods" >"$FAKE_STATE/k6-pods" ;;
+  start)
+    run=$(($(seconds "$ramp") + $(seconds "$hold") + 60))
+    [ "$run" -le 660 ] || { echo "render.sh: ramp + hold + 1m down is ${run}s, over the 660s budget" >&2; exit 1; }
+    echo "$pods" >"$FAKE_STATE/k6-pods" ;;
   logs)
     n=$(cat "$FAKE_STATE/k6-pods"); out=.k6/cloud-$n-$$; mkdir -p "$repo/$out"
     ok=true; [ -z "${FAKE_K6_FAIL_AT:-}" ] || [ "$n" -lt "$FAKE_K6_FAIL_AT" ] || ok=false
