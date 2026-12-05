@@ -49,7 +49,7 @@ ladder`; dòng `FAIL`: dán ~30 dòng cuối. `session.sh check` luôn chạy l�
 
 ## Seed và thang k6
 
-Loại: `chuẩn ngành`, không cần cờ. Thêm vào buổi: tới mốc 3 giờ của buổi (mỗi bậc lên 2 phút, giữ 10 phút, trần 30 phút một bậc), node
+Loại: `chuẩn ngành`, không cần cờ. Thêm vào buổi: tới mốc 3 giờ của buổi (mỗi bậc lên 2 phút, giữ 8 phút, trần 30 phút một bậc), node
 Spot mà Karpenter dựng cho tải (chưa có số riêng ở phụ lục nào), MediaConvert của ≥ 30 video seed ([ADR-0066
 §12](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0066-mediaconvert-transcode.md#12-chi-phí)).
 
@@ -63,7 +63,7 @@ chừng. `--to <n>` nhận 1, 2, 4, 8 và đi cùng `--from` (`--from 2 --to 4`)
 
 1. `make eks-smoke CONTEXT=svp-stg DOMAIN=<domain>`: smoke của mục trên.
 2. `make eks-seed`: ≥ 30 video `READY` trong `GET /feed/explore` (k6 profile `cloud` đọc chúng).
-3. k6 (`deploy/k6/cloud/run.sh` của repo code) bậc **1, 2, 4, 8 pod**, mỗi pod một phần tải của thiết kế 20 pod, lên 2 phút, giữ 10 phút;
+3. k6 (`deploy/k6/cloud/run.sh` của repo code) bậc **1, 2, 4, 8 pod**, mỗi pod một phần tải của thiết kế 20 pod, lên 2 phút, giữ 8 phút;
    **trước mỗi bậc `make eks-rl-reset CONTEXT=svp-stg`** (pod bậc sau có thể nhận lại IP của pod bậc trước, burst đăng ký theo IP sẽ cạn;
    **LOCAL LAB ONLY**: xoá khoá `svp:gw:rl:register:*` ở db 10 của ElastiCache, qua `svp-valkey` của Deployment `svp-ops`). Bậc đầu tiên
    trượt (threshold, iteration bị bỏ, 429, pod thiếu summary) kết thúc thang đo. Job `svp-k6` (namespace `svp-load`) đi thẳng tới
