@@ -124,6 +124,12 @@ buổi](../runbooks/session-stg.md#đổi-một-secret-của-env-đang-chạy).
 - **Ở svp:** nhóm `system`, `AL2023_ARM_64_STANDARD` bản ghim `local.ami_release_version`, `ON_DEMAND`, loại `system_node_instance_type`;
   IMDSv2 bắt buộc, hop limit 1; ổ gốc gp3 30 GiB mã hoá. Role node có thêm quyền pull-through cache trên đúng các tiền tố cache.
 - **Phí theo:** giờ instance EC2 và GB-tháng EBS; node group không tính phí riêng.
+- **Cỡ:** CPU là ràng buộc của nhóm này. Mỗi node giữ một pod của mỗi DaemonSet (add-on và component), một replica Karpenter và phần
+  của các Deployment priority cao (CoreDNS, metrics-server…); tổng đó phải nằm trong allocatable của loại máy, nếu không DaemonSet
+  thêm sau (agent GuardDuty) nằm `Pending` trên node đó. Chỗ được giữ bằng request CPU thấp của Karpenter (thấp hơn limit, lệch
+  hướng dẫn cài) và phép kiểm offline `deploy/ci/system-node-check.sh` của svp-backend: nó cộng render `eks` của mỗi env với bảng
+  add-on `deploy/ci/system-node.json` (loại máy, allocatable, số node, request của pod add-on) và đỏ khi vượt. Lý do:
+  [ADR-0091](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0091-karpenter-request-below-limit.md).
 - **Cố ý tắt:** taint và autoscaling trên nhóm này: nó phải sẵn trước khi Karpenter có node.
 
 ### Karpenter (EC2, Spot)
@@ -157,7 +163,9 @@ buổi](../runbooks/session-stg.md#đổi-một-secret-của-env-đang-chạy).
   [tài liệu GuardDuty](https://docs.aws.amazon.com/guardduty/latest/ug/guardduty-configure-security-agent-eks-addon.html) cho phép
   từ add-on 1.5.0. Lớp này cao hơn mọi pod không khai PriorityClass (độ ưu tiên 0): pod ứng dụng và cả pod nền tảng như Kyverno,
   cert-manager, istiod, Argo CD, observability đều có thể bị đẩy ra. Nó thấp hơn `system-cluster-critical` (CoreDNS, Karpenter) và
-  `system-node-critical` (`vpc-cni`, `kube-proxy`, Istio CNI, ztunnel), nên hai nhóm đó không bị đụng.
+  `system-node-critical` (`vpc-cni`, `kube-proxy`, Istio CNI, ztunnel), nên hai nhóm đó không bị đụng. Vì vậy trên node `system`, nơi
+  phần lớn request thuộc hai nhóm đó, priority không tạo được chỗ: agent chỉ chạy được khi tải không nhường được của node chừa đủ CPU cho
+  nó, điều mà request thấp của Karpenter và phép kiểm offline của nhóm `system` (mục trên) giữ.
   `resolve_conflicts_on_update = "OVERWRITE"`: Terraform là chủ duy nhất của cấu hình (GuardDuty không tự quản add-on,
   `EKS_ADDON_MANAGEMENT` tắt ở `aws/security`), nên đổi cấu hình hay sửa tay DaemonSet không làm update thất bại.
   - **Cái giá:** node đầy thì agent đẩy một pod không có PriorityClass ra (ứng dụng hay nền tảng); pod đó về `Pending` và
@@ -260,7 +268,8 @@ cuối vì finalizer và webhook của chúng cần cho việc xoá object của
 Nhóm `system` on-demand giữ những gì phải có trước khi Karpenter chạy (add-on, Argo CD, chính Karpenter) và không bị Spot thu hồi.
 Node workload do Karpenter tạo theo pod, nằm ngoài state: cuối buổi `pre-destroy.sh` xoá NodePool, EC2NodeClass và chờ hết node trước
 `destroy`, nếu không ENI và instance profile của chúng chặn xoá subnet và role. Lý do:
-[ADR-0056](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0056-eks-platform-ha.md) §1–§3, §9.
+[ADR-0056](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0056-eks-platform-ha.md) §1–§3, §9; request CPU của Karpenter:
+[ADR-0091](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0091-karpenter-request-below-limit.md).
 
 | Lựa chọn của svp | Cái giá | Phương án khác | Khi nào chọn nó |
 | --- | --- | --- | --- |

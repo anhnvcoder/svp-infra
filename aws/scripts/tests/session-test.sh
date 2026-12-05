@@ -3282,6 +3282,38 @@ expect "up stg resumes at the refused plan, the steps before it skipped" orch_ru
 expect "up stg: the resumed run starts with env plan, and says so" \
   sh -c '[ "$(head -n 1 "$1")" = "tf.sh stg env plan" ] && grep -q "steps 1 to 8 of up stg are done" "$2" &&
     grep -q "up stg starts at step 9 of 17: tf.sh stg env plan" "$2"' _ "$ORCH_LOG" "$out"
+expect "up stg: an answer of yes is not shown back" sh -c '! grep -q "not yes" "$1"' _ "$out"
+
+# orch_ask ANSWERS ERR ARGS...: as orch_run, with the standard error of session.sh alone in ERR.
+printf '%s\n' '#!/usr/bin/env bash' 'err=$1' 'shift' 'exec "$@" 2>"$err"' >"$work/stderr-to.sh"
+orch_ask() {
+  local answers=$1 err=$2
+  shift 2
+  printf '%s\004' "$answers" | PATH="$obin:$PATH" SVP_BACKEND_DIR=$orch/backend \
+    python3 -c 'import pty, sys; sys.exit(pty.spawn(sys.argv[1:]) >> 8)' \
+    bash "$work/stderr-to.sh" "$err" bash "$oscripts/session.sh" "$@" >/dev/null
+  return "${PIPESTATUS[1]}"
+}
+# Answers the terminal draws as yes, or nearly: Ctrl-V (\026) makes it pass the \r on instead of ending the line. Each
+# stops before the apply, its bytes shown on stderr with the hint. A pasted line is shown cut, and kept in no file.
+err=$work/orch.err
+secret_tail=TAIL-9f3c27e1
+pasted="export SVP_FAKE_TOKEN=$(printf 'k%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20)$secret_tail"
+answers=($'yes\026\r\n' $'y\xcc\x81es\n' $'yes \n' $'y\'\\es\n' $'\n' '' "$pasted"$'\n')
+shown=("read 'yes\\x0d', not yes" "read 'y\\xcc\\x81es', not yes" "read 'yes ', not yes" "read 'y\\x27\\x5ces', not yes"
+  "read an empty line, not yes" "read nothing (end of input), not yes"
+  "read 'export SVP_FAKE_TOKEN=kkkkkkkkkk'... (cut, ${#pasted} bytes in all), not yes")
+for i in 0 1 2 3 4 5 6; do
+  new_orch
+  echo "tf.sh stg account plan --open" >"$ORCH_NOPLAN"
+  expect "up stg stops at an answer drawn like yes: ${shown[$i]}" fails orch_ask "${answers[$i]}" "$err" up stg
+  expect "up stg: no env apply after ${shown[$i]}, the bytes and the hint on stderr" \
+    sh -c '[ "$(tail -n 1 "$1")" = "tf.sh stg env plan" ] && grep -qF "note  $3" "$2" &&
+      grep -q "^note  a Vietnamese input method .* switch the keyboard to ABC and run the same command again$" "$2"' \
+    _ "$ORCH_LOG" "$err" "${shown[$i]}"
+done
+expect "up stg: the part of a pasted line past the cut is in no file of the session and no log" \
+  sh -c '! grep -rqF "$1" "$2" "$3" "$4" "$5"' _ "$secret_tail" "$SVP_SESSION_DIR" "$ORCH_LOG" "$ORCH_LOG.cmds" "$err"
 
 new_orch
 echo "tf.sh stg env apply" >"$ORCH_RED"

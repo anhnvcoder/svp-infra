@@ -82,7 +82,7 @@ AWS_PROFILE=anhnv-stg kubectl --context svp-stg get --raw /metrics | grep '^apis
 
 ## 3. Thay đổi code
 
-Hai PR, bản số từ bước 1. Version nằm ở:
+Ba PR, bản số từ bước 1. Version nằm ở:
 
 | Thành phần | Chỗ giữ | Ghi chú |
 | --- | --- | --- |
@@ -91,6 +91,7 @@ Hai PR, bản số từ bước 1. Version nằm ở:
 | AMI của nhóm node hệ thống | `local.ami_release_version` ở `aws/modules/eks/nodes.tf` | `validation` của `kubernetes_version` đòi cùng minor |
 | AMI của node Karpenter | `karpenter.amiAlias` (`al2023@v<ngày>`) ở `platforms/eks/svp-cluster.yaml` của `svp-gitops` | cùng bản phát hành AL2023 với nhóm hệ thống |
 | Chart Karpenter | component `karpenter` của `argocd/apps/components.json` ở `svp-gitops` | Renovate mở PR như chart khác |
+| Bảng add-on | `deploy/ci/system-node.json` ở `svp-backend` | `addon_version` và request của pod mỗi add-on, có URL nguồn mỗi số |
 
 1. `svp-infra`: `kubernetes_version = "1.N+1"` ở cả hai `<env>.tfvars`; `addon_version` mới ở `aws/modules/eks/addons.tf`;
    `ami_release_version` mới ở `aws/modules/eks/nodes.tf`; các giá trị ghim của `aws/modules/eks/tests/validation.tftest.hcl` (minor của
@@ -99,8 +100,15 @@ Hai PR, bản số từ bước 1. Version nằm ở:
 2. `svp-gitops`: `karpenter.amiAlias` mới ở `platforms/eks/svp-cluster.yaml`. Merge PR này **trước** khi nâng control plane của env
    (bước 4): ngày mới có bản cho cả hai minor (bước 1), nên Karpenter thay node sang AMI `1.N` của ngày mới, và khi control plane lên
    `1.N+1` thì sang AMI `1.N+1` của cùng ngày.
+3. `svp-backend`: trong bảng add-on `deploy/ci/system-node.json`, mỗi add-on đổi ở PR 1 nhận `addon_version` mới và request của pod
+   (DaemonSet, Deployment, số replica) đọc ở nguồn của đúng version đó, URL nguồn đổi theo. Phép kiểm node `system`
+   (`deploy/ci/system-node-check.sh`) cộng bảng này với render `eks` của mỗi env; bảng cũ làm phép kiểm tính trên request đã hết đúng,
+   và DaemonSet mới hay to hơn chỉ lộ trong buổi, khi pod `Pending` trên node `system`. Merge cùng đợt với PR 1. Cùng bước khi đổi loại
+   máy (`system_node_instance_type`, kèm allocatable) hay số AZ (`az_count`, tức số node `system`) của nhóm `system`, kể cả ngoài lần
+   nâng minor.
 
-- **Kiểm:** `make check` của PR 1 xanh (`make test` của `aws/modules/eks` đỏ khi minor và AMI lệch nhau).
+- **Kiểm:** `make check` của PR 1 xanh (`make test` của `aws/modules/eks` đỏ khi minor và AMI lệch nhau); `make helm-check` của PR 3 xanh,
+  dòng `ok    system node of <env> on eks: …` của mỗi env, CPU và memory dưới allocatable.
 - **Bẫy:** alias cũ để lại qua lúc nâng control plane thì Karpenter tự drift node sang AMI `1.N+1` của ngày cũ (lệch nhóm `system`), hay,
   khi ngày cũ chưa có bản `1.N+1`, EC2NodeClass hết phân giải được AMI và không dựng node nào. Kubelet không bao giờ mới hơn API server:
   Karpenter chỉ chọn AMI của minor mà control plane đã báo.
@@ -156,8 +164,8 @@ buổi](session-stg-deploy.md) xanh. Rồi, cùng terminal của buổi, tunnel 
 
 ## 5. prd
 
-prd chạy minor mới ở buổi prd đầu tiên sau một buổi stg xanh với cả hai PR: root `aws/envs/prd` đọc `prd.tfvars` của `main`, và cổng
-promote ([trang chủ buổi prd](session-prd.md)) đưa commit `svp-gitops` đã chạy ở stg, cùng alias mới, lên
+prd chạy minor mới ở buổi prd đầu tiên sau một buổi stg xanh với cả ba PR của bước 3: root `aws/envs/prd` đọc `prd.tfvars` của
+`main`, và cổng promote ([trang chủ buổi prd](session-prd.md)) đưa commit `svp-gitops` đã chạy ở stg, cùng alias mới, lên
 prd. Env dựng mới mỗi buổi nên prd không cần nâng tại chỗ.
 
 - Diễn tập nâng tại chỗ ở prd: đi đúng bước 4 với `prd`, `anhnv-prd`, `--context svp-prd`, tunnel ở cổng `api_tunnel_port` của

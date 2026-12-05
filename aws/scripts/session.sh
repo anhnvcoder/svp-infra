@@ -83,12 +83,46 @@ stg not scripted: Bảo vệ của account (GuardDuty, flow log, log WAF, quét 
 prd not scripted: Bảo vệ của account ở prd (GuardDuty, flow log, log WAF, quét malware)
 prd not scripted: Data event S3 trong trail (read in the trail bucket of Log Archive, profile anhnv-log-ro)'
 
-# ask QUESTION: true when the learner types yes at the terminal; nothing answers for them.
+# ask QUESTION: true when the learner types yes at the terminal; nothing answers for them. Any other answer is shown on
+# stderr byte by byte, and nowhere else: an input method can add bytes that the terminal still draws as yes.
 ask() {
-  local answer=
+  local answer='' ended=''
   printf '%s\nType yes to go on, anything else stops: ' "$1"
-  IFS= read -r answer || true
-  [ "$answer" = yes ]
+  IFS= read -r answer || ended=1
+  [ "$answer" != yes ] || return 0
+  if [ -n "$answer" ]; then
+    printf 'note  read %s, not yes (\\xNN is a byte outside printable ASCII)\n' "$(shown_bytes "$answer")" >&2
+  elif [ -n "$ended" ]; then
+    printf 'note  read nothing (end of input), not yes\n' >&2
+  else
+    printf 'note  read an empty line, not yes\n' >&2
+  fi
+  printf 'note  %s %s\n' "a Vietnamese input method or a hidden character may add bytes the terminal draws as yes:" \
+    "switch the keyboard to ABC and run the same command again" >&2
+  return 1
+}
+
+# shown_bytes TEXT: TEXT in single quotes, each byte outside printable ASCII (space aside), backslash and quote as \xNN.
+# Only its first 32 bytes: enough to see what an input method added to yes, and no more than the start of a line pasted
+# by mistake, which may hold a secret.
+shown_bytes() {
+  local LC_ALL=C text=$1 out='' c i n
+  for ((i = 0; i < ${#text} && i < 32; i++)); do
+    c=${text:i:1}
+    case $c in
+      "\\" | "'") ;;
+      [[:graph:]] | ' ')
+        out+=$c
+        continue
+        ;;
+    esac
+    # bash 3.2 gives a byte above 0x7f as a negative number.
+    printf -v n '%d' "'$c"
+    printf -v n '\\x%02x' $((n & 255))
+    out+=$n
+  done
+  printf "'%s'" "$out"
+  [ "${#text}" -le 32 ] || printf '... (cut, %s bytes in all)' "${#text}"
 }
 
 # warm_cache: the third-party images of the eks render of the environment (deploy/ci/image-list.sh of the code
