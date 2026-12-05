@@ -564,6 +564,10 @@ prd](#cổng-promote-prd-trước-mọi-lệnh-tốn-tiền)).
   bẫy ở bước 1 của [Gỡ, quét sót, trả cờ](#gỡ-quét-sót-trả-cờ).
 - **Lỗi gặp giữa buổi mà một lần sửa tay gỡ được** (association SCRAM gắn dở, tunnel rớt, Application đứng lâu, `409` của ACK ở AMP,
   `403` của query AMP, zsh): bảng của mục [Khi một bước đỏ của buổi stg](session-stg.md#khi-một-bước-đỏ), với `prd`, `anhnv-prd`.
+- **Gõ `yes` mà `session.sh` vẫn dừng** (`note  read '…', not yes` rồi `stopped before …`): bộ gõ tiếng Việt hay ký tự ẩn
+  chèn byte mà terminal vẫn vẽ thành `yes`, hay một dòng dán lọt trả lời thay bạn; dòng `note` in các byte đó dạng `\xNN`.
+  Chưa apply gì: chuyển bàn phím sang ABC, chạy lại đúng lệnh `session.sh … prd` đó, gõ `yes` (chi tiết ở nhãn **Bẫy** của
+  [mục đầu trang chủ buổi stg](session-stg.md)).
 - **`Error acquiring the state lock`** kèm Lock ID sau một lệnh `terraform` trần bị ngắt: [Khoá state
   kẹt](../reference/operations.md#khoá-state-kẹt).
 - **Destroy kẹt, `sweep.sh` còn dòng sót:** [mục Destroy kẹt và Lệnh xoá tay theo loại của trang chủ buổi stg](session-stg.md#destroy-kẹt)

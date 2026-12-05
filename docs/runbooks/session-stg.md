@@ -64,6 +64,12 @@ aws/scripts/session.sh down stg    # bước 20–31
 - **Script hỏi:** sau mỗi plan có file, `up` và `down` in đường dẫn file text và dòng `Plan:`, chờ gõ `yes` (đọc file text trước, như mục
   **Kiểm** của bước đó); trước bước cần API mà tunnel chưa mở thì nhắc mở [Tunnel tới
   API](session-stg-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11) ở terminal thứ hai.
+- **Bẫy, gõ `yes` mà lệnh vẫn dừng:** màn hình hiện `yes`, script in `note  read '…', not yes` rồi `stopped before …`.
+  Nguyên nhân: bộ gõ tiếng Việt (Telex, VNI) hay một ký tự ẩn chèn byte mà terminal vẫn vẽ thành `yes`, hoặc một dòng
+  dán lọt vào terminal trả lời thay bạn. Dòng `note` (chỉ ra terminal, không vào file nào) in phần đầu câu trả lời đã
+  đọc, mỗi byte ngoài ASCII in được thành `\xNN`: `'yes\x0d'` là `yes` kèm Enter thừa, `'y\xcc\x81es'` là `y` kèm dấu
+  sắc. Xử lý: chuyển bàn phím sang ABC, chạy lại đúng lệnh `session.sh` đó, gõ `yes`. Chưa apply gì: lệnh chạy lại từ
+  bước dừng, sau câu hỏi `Apply it?` thì plan lại rồi hỏi lại.
 - **Mong đợi:** `up` kết thúc bằng `ok    every step of up stg (17) is done`; `check` in bảng `PASS`/`FAIL` rồi các dòng `HAND`
   (bản copy backup chỉ có dòng `PASS`/`FAIL` khi buổi đã chạy bước 17; buổi lõi không bước 17 chỉ có `note`);
   `down` kết thúc sau hai lượt `sweep.sh` sạch. Dòng `HAND` nêu tên mục của trang phép kiểm: chạy mục đó bằng tay.
@@ -852,3 +858,4 @@ Buổi chạy bằng `session.sh` thì chạy lại đúng lệnh `session.sh` �
 | Rule groups namespace ở AMP thiếu, CR báo `409` `In-flight idempotent request` sau một lỗi quyền đã sửa | xoá CR, Argo CD tạo lại: [managed (d)](session-stg-check-managed.md#nền-tảng-managed-d-luật-cảnh-báo-trên-amp) |
 | `curl --aws-sigv4` tới AMP trả `403` với query có khoảng trắng hay `/` | viết query liền: [Uptime](session-stg-check-edge-media.md#uptime-probe-và-cảnh-báo) |
 | Lệnh tự gõ ra ARN, đường dẫn sai mà không báo lỗi (zsh) | `${VAR}:` thay `$VAR:`: [Mở terminal](#mở-terminal) |
+| Gõ `yes` mà `session.sh` in `note  read '…', not yes` rồi dừng | bàn phím ABC, chạy lại đúng lệnh: nhãn **Bẫy, gõ `yes` mà lệnh vẫn dừng** ở mục đầu trang |

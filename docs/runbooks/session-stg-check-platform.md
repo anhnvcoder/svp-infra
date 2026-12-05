@@ -58,8 +58,12 @@ AWS_PROFILE=anhnv-stg kubectl --context svp-stg describe nodes -l eks.amazonaws.
 ```
 
 Mong: hai node `nodegroup=system` ở hai zone, không giá trị ở cột `nodepool`; mọi node khác có `nodepool=default`, `capacity-type=spot`, mỗi
-cái một NodeClaim `Ready`; Deployment `karpenter` `2/2`. Request của nhóm hệ thống (khối `Allocated resources`) so với bảng tính ở phụ lục
-§3 của ADR-0056 (mục "Xem lại khi": quá 80 % allocatable). Dán cả bốn output.
+cái một NodeClaim `Ready`; Deployment `karpenter` `2/2`. Request CPU mỗi node của nhóm hệ thống (khối `Allocated resources`) không quá
+tải không nhường được mà phép kiểm node `system` in cho env (dòng `ok    system node of stg on eks: …` của `make helm-check` ở svp-backend,
+`deploy/ci/system-node-check.sh`) cộng phần pod priority 0 trên node đó; quá 80 % allocatable là điều kiện "Xem lại khi" của
+[ADR-0091](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0091-karpenter-request-below-limit.md). Request của pod add-on khớp
+[bảng add-on](https://github.com/anhnvcoder/svp-backend/blob/main/deploy/ci/system-node.json); lệch thì sửa bảng, không sửa số ở đây.
+Dán cả bốn output.
 
 (b) Interruption đi qua hàng đợi: tắt một instance Karpenter; EventBridge chuyển sự kiện đổi trạng thái vào SQS `svp-stg-karpenter`,
 Karpenter đọc nó, drain node và dựng node thay:
