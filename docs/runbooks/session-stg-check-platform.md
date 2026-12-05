@@ -4,12 +4,14 @@
 
 > **Tóm tắt**
 >
-> - **Làm gì:** đo nền tảng EKS của buổi: EKS và TLS Postgres, service mesh (trạng thái và danh tính lạ bị từ chối), độ trễ mesh, chi phí
->   theo namespace, vận hành pod, trải zone và chạy thử DLQ, chặn quá tải và pool khi giữ tải, canary gRPC theo request. `lõi`: trạng
->   thái service mesh; `chuẩn ngành`: các phép còn lại. Cờ cần bật: `managed_grafana` `session` chỉ cho đoạn dashboard của chi phí theo
->   namespace; phép kiểm không cần cờ khác.
-> - **Khi nào và bao lâu:** sau bước 15, tunnel mở. Ba phép cần thang k6 đang giữ tải (độ trễ mesh, chặn quá tải, canary gRPC) chạy sau hay
->   trong lúc chờ bậc k6 của [trang release](session-stg-check-release.md#seed-và-thang-k6); chi phí theo namespace sau ít nhất 30 phút.
+> - **Làm gì:** đo nền tảng EKS của buổi: EKS và TLS Postgres, thời gian xác minh image ở admission, service mesh (trạng thái và danh
+>   tính lạ bị từ chối), độ trễ mesh, chi phí theo namespace, vận hành pod, trải zone và chạy thử DLQ, chặn quá tải và pool khi giữ tải,
+>   canary gRPC theo request. `lõi`: trạng thái service mesh; `chuẩn ngành`: các phép còn lại. Cờ cần bật: `managed_grafana` `session`
+>   chỉ cho đoạn dashboard của chi phí theo namespace; phép kiểm không cần cờ khác.
+> - **Khi nào và bao lâu:** sau bước 15, tunnel mở; thời gian xác minh image chạy trong lúc chờ smoke hay bậc k6 đầu, trước mốc một giờ
+>   sau bước 15 (event chỉ sống một giờ). Ba phép cần thang
+>   k6 đang giữ tải (độ trễ mesh, chặn quá tải, canary gRPC) chạy sau hay trong lúc chờ bậc k6 của [trang
+>   release](session-stg-check-release.md#seed-và-thang-k6); chi phí theo namespace sau ít nhất 30 phút.
 > - **Phí trong lúc chạy:** phép chỉ đọc không tốn thêm; phép tạo pod hay tắt một instance Spot ghi khoản thêm ở dòng `Loại:` của nó.
 
 Thiết kế: [ADR-0055](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0055-environment-matrix.md) (stg chạy cùng cấu hình, xác
@@ -133,6 +135,82 @@ AWS_PROFILE=anhnv-stg aws --no-cli-pager logs describe-log-streams --log-group-n
 Mong năm loại log `api`, `audit`, `authenticator`, `controllerManager`, `scheduler`; `secrets`; `false`, `true`; một policy
 `KafkaBrokerStorageUtilization` ở mức của ADR-0058 §4;
 `slow-log cloudwatch-logs json active`; một log stream (chưa có lệnh chậm nào thì rỗng: ghi lại, không là trượt).
+
+## Thời gian xác minh image ở admission
+
+Loại: `chuẩn ngành`, không cần cờ. Thêm: chỉ đọc (metric của API server, port-forward lần lượt vào từng pod Kyverno, event), vài phút;
+chạy trong một giờ sau bước 15, vì event của Kubernetes chỉ sống một giờ.
+
+Phép kiểm buổi stg của mục "Xác nhận" của
+[ADR-0090](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0090-image-policy-split.md#xác-nhận). Pod của `svp` qua ba
+ImageValidatingPolicy: `svp-images-sig` (chữ ký), `svp-images-vuln` (attestation `vuln`), `svp-images-prov` (attestation provenance, vì
+stg bật `requireProvenance`). Mỗi policy có webhook riêng, API server gọi ba webhook song song, hạn 30 s mỗi lời gọi. Trên EKS, Kyverno
+xác minh ở ECR cùng region (referrers API), nên một lần xác minh lạnh dự kiến xa dưới ngưỡng 20 s (hai phần ba hạn 30 s). Phép này đo
+lần lạnh thật: pod đầu của mỗi digest lúc Argo CD sync ở bước 14–15. Vì thế nó chỉ đọc: không `rollout restart`, không tạo pod, không
+`--dry-run=server`, vì Kyverno giữ kết quả xác minh trong cache và lần đo thêm chỉ là lần ấm. Lệnh và output có thời điểm UTC vào một file
+của `$SVP_SESSION_DIR`, một dòng kết luận vào "Xác nhận" của ADR-0090.
+
+(a) Webhook của ba policy:
+
+```sh
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg get validatingwebhookconfiguration kyverno-resource-validating-webhook-cfg \
+  -o jsonpath='{range .webhooks[*]}{.name} {.failurePolicy} {.timeoutSeconds}{"\n"}{end}' | grep '^ivpol\.'
+```
+
+Mong ba dòng `ivpol.validate.kyverno.svc-fail-finegrained-svp-images-sig Fail 30`, `…-svp-images-vuln Fail 30`, `…-svp-images-prov Fail
+30`. Thiếu dòng hay tên khác: dán output cho AI, vẫn chạy (b)–(d).
+
+(b) Thời gian mỗi webhook phía API server. Hàm `hist` cộng mọi series cùng tên webhook (hay cùng policy ở (c)) của một histogram
+Prometheus: `count` là số lời gọi, `mean` là trung bình, `> N s` là số lời gọi quá cận N giây:
+
+```sh
+hist() {
+  awk -v k="$1" -v le="$2" '
+    match($0, "[{,]" k "=\"[^\"]*\"") { n = substr($0, RSTART + length(k) + 3, RLENGTH - length(k) - 4)
+      if ($0 ~ /_count\{/) c[n] += $NF; else if ($0 ~ /_sum\{/) s[n] += $NF; else if (index($0, "le=\"" le "\"")) b[n] += $NF }
+    END { for (n in c) printf "%s: count %d, mean %.2f s, > %s s: %d\n", n, c[n], c[n] ? s[n] / c[n] : 0, le, c[n] - b[n] }'
+}
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg get --raw /metrics |
+  grep '^apiserver_admission_webhook_admission_duration_seconds_.*name="ivpol\.' | hist name 25
+```
+
+Mong mỗi webhook `> 25 s: 0`. Histogram `apiserver_admission_webhook_admission_duration_seconds` không có cận 20 (chỉ 10, 25 rồi
+`+Inf`), nên ở đây chỉ thấy lời gọi sát hạn 30 s; ngưỡng 20 s đọc ở (c). EKS chạy nhiều instance API server, và `/metrics` là số của
+instance trả lời lệnh đó, tính từ lúc instance đó chạy: chạy lệnh cuối hai, ba lần, `count` khác nhau là instance khác. Ghi riêng từng
+bộ số, không cộng; instance chưa gọi webhook nào không có series, nên `hist` không in dòng nào: lời gọi đã đi qua instance khác.
+
+(c) Thời gian mỗi policy phía Kyverno, histogram `kyverno_image_validating_policy_execution_duration_seconds` theo `policy_name`, đọc
+từng pod admission controller. Proxy của API server không vào được pod (NetworkPolicy của namespace `kyverno` chỉ mở cổng webhook), nên
+port-forward vào thẳng pod, chỉ trên `127.0.0.1`, rồi dừng ngay sau `curl`. Cùng terminal với (b) (cần hàm `hist`):
+
+```sh
+for p in $(AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n kyverno get pods -l app.kubernetes.io/component=admission-controller -o name); do
+  AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n kyverno port-forward --address 127.0.0.1 "$p" 18000:8000 >/dev/null & pf=$!
+  sleep 3
+  echo "== $p"
+  curl -s -m 30 http://127.0.0.1:18000/metrics |
+    grep '^kyverno_image_validating_policy_execution_duration_seconds_' | hist policy_name 20
+  kill "$pf"; wait "$pf" 2>/dev/null
+done
+```
+
+Mong mỗi pod một dòng cho mỗi policy nó đã xác minh, mọi dòng `> 20 s: 0`. Bộ số này đủ khi mọi pod admission già hơn giờ sync bước
+14–15: mọi lời gọi tới Kyverno qua một trong các pod này, tính từ lúc pod chạy. Pod restart (cột `RESTARTS` của (c) mục [Nền tảng
+EKS](#nền-tảng-eks-và-tls-postgres)) hay bị thay bằng pod tên mới (node Spot của Karpenter bị gộp hay bị thu hồi) mất số trước đó. Vì
+thế so cột `AGE` của `get pods -l app.kubernetes.io/component=admission-controller` với giờ sync bước 14–15: pod trẻ hơn thì số không
+đủ, ghi vậy vào kết luận và đừng đọc `> 20 s: 0` là bằng chứng. Pod không in dòng nào sau `==`: hoặc nó chưa nhận lời gọi nào, hoặc
+port-forward chưa lên sau 3 s; chạy lại khối, vẫn trống thì dán output cho AI.
+
+(d) Webhook timeout ở namespace `svp`:
+
+```sh
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get events --field-selector reason=FailedCreate | grep 'ivpol\.validate\.kyverno'
+```
+
+Mong không dòng nào. Dòng có `context deadline exceeded` (hay `awaiting headers`): một lần xác minh lạnh vượt hạn 30 s, ReplicaSet
+thử lại sau đó. Dòng có `denied the request`: policy từ chối image, không phải độ trễ. Event cũ hơn một giờ đã bị xoá; (b), (c) vẫn giữ
+số của chúng. Dán cả bốn output. Kết luận một dòng vào "Xác nhận" của ADR-0090: ngày của buổi, `count`, `mean` và `> 20 s` mỗi policy
+cộng qua các pod của (c), `> 25 s` của (b), số event của (d).
 
 ## Service mesh
 
