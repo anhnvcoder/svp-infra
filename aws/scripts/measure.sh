@@ -2,7 +2,7 @@
 # The measurements of a session, after bootstrap.sh <env> wait, everything into $SVP_SESSION_DIR: (1) make eks-smoke,
 # the end-to-end flow through https://api.<domain>; (2) make eks-seed, at least 30 READY videos in GET /feed/explore,
 # which the k6 profile cloud reads; (3) the k6 profile cloud (deploy/k6/cloud/run.sh) at 1, 2, 4 and 8 pods, each pod
-# the load of one pod of the 20-pod design, 2 min up and 10 min held; the first level that fails ends the ladder.
+# the load of one pod of the 20-pod design, 2 min up and 8 min held; the first level that fails ends the ladder.
 
 # Design notes: docs/reference/operations.md.
 

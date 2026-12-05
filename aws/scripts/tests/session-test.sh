@@ -1103,17 +1103,20 @@ printf '.env\n.k6/\n' >"$work/backend/.gitignore"
 cat >"$work/backend/deploy/k6/cloud/run.sh" <<'EOF'
 #!/usr/bin/env bash
 # Fake of the k6 Job's script: start records the pods, logs writes their summaries, failing from FAKE_K6_FAIL_AT pods.
-# start refuses ramp + hold + 1 min down over 660 s, as render.sh of the code repository does (token lifetime).
+# start refuses a run over the budget as render.sh of the code repository does (token lifetime).
 echo "run.sh $*" >>"$FAKE_LOG"
-pods= cmd= ramp=3m hold=7m
+# Copied from render.sh because this test needs no clone of it; the measure.sh checks compare the two where one is.
+max_run_seconds=660 ramp_down_seconds=60 profile_ramp=3m profile_hold=7m
+pods= cmd= ramp=$profile_ramp hold=$profile_hold
 while [ $# -gt 0 ]; do case $1 in --pods) pods=$2; shift 2 ;; --ramp) ramp=$2; shift 2 ;; --hold) hold=$2; shift 2 ;;
   --context|--domain) shift 2 ;; *) cmd=$1; shift ;; esac; done
 seconds() { case $1 in *h) echo $((${1%h} * 3600)) ;; *m) echo $((${1%m} * 60)) ;; *s) echo "${1%s}" ;; esac; }
 repo=$(cd "$(dirname "$0")/../../.." && pwd)
 case $cmd in
   start)
-    run=$(($(seconds "$ramp") + $(seconds "$hold") + 60))
-    [ "$run" -le 660 ] || { echo "render.sh: ramp + hold + 1m down is ${run}s, over the 660s budget" >&2; exit 1; }
+    run=$(($(seconds "$ramp") + $(seconds "$hold") + ramp_down_seconds))
+    [ "$run" -le "$max_run_seconds" ] ||
+      { echo "render.sh: ramp + hold + 1m down is ${run}s, over the ${max_run_seconds}s budget" >&2; exit 1; }
     echo "$pods" >"$FAKE_STATE/k6-pods" ;;
   logs)
     n=$(cat "$FAKE_STATE/k6-pods"); out=.k6/cloud-$n-$$; mkdir -p "$repo/$out"
@@ -1137,6 +1140,8 @@ done
 push_clone "$work/gitops"
 
 grafana_token=glsa_fakeOperatorToken_0123456789abcdef
+# The caller's clone of the code repository, found as lib.sh finds it, before the fake one takes its variable.
+real_backend=${SVP_BACKEND_DIR:-$(cd "$src/../../.." && pwd)/backend}
 export PATH="$bin:$PATH" FAKE_LOG=$log FAKE_STATE=$state FAKE_PASSWORD=$password FAKE_GRAFANA_TOKEN=$grafana_token
 export SVP_BACKEND_DIR=$work/backend SVP_GITOPS_DIR=$work/gitops SVP_SESSION_POLL=0
 export SVP_AWS_MGMT_ACCOUNT_ID=000000000000 SVP_AWS_STG_ACCOUNT_ID=111111111111 SVP_AWS_PRD_ACCOUNT_ID=222222222222
@@ -2461,6 +2466,28 @@ start_measure() {
   printf '%s\t%s\t%s\n' 2026-10-31T00:00:00Z "${2:-$(date +%s)}" session-start >"$SVP_SESSION_DIR/timeline.tsv"
   rm -f "$state/node-calls" "$state/job-calls"
 }
+# k6_budget FILE: the values FILE sets for the run budget of the k6 Job, one name=value a line.
+k6_budget() {
+  grep -oE '(^| )(max_run_seconds|ramp_down_seconds|profile_ramp|profile_hold)=[0-9]+[smh]?' "$1" | tr -d ' ' | sort
+}
+real_render=$real_backend/deploy/k6/cloud/render.sh
+same_k6_budget() { [ "$(k6_budget "$real_render")" = "$(k6_budget "$work/backend/deploy/k6/cloud/run.sh")" ]; }
+if [ -f "$real_render" ]; then
+  expect "the run budget of the fake run.sh is that of $real_render" same_k6_budget
+else
+  printf 'skip  no %s: the run budget of the fake run.sh is not compared\n' "$real_render"
+fi
+start_measure stg
+expect "measure.sh: the k6 run it asks for fits the run budget of render.sh" \
+  sh -c 'bash "$1/measure.sh" stg --to 1 >"$2" 2>&1 && [ "$(cut -f1,2 "$3/k6-levels.tsv" | tr "\t" ":")" = 1:pass ]' \
+  _ "$here" "$work/measure.out" "$SVP_SESSION_DIR"
+sed 's/^hold=.*/hold=10m/' "$here/measure.sh" >"$here/measure-hold-10m.sh"
+start_measure stg
+expect "measure.sh with hold 10m: run.sh refuses the start of level 1, over the run budget" \
+  sh -c 'grep -qx hold=10m "$1/measure-hold-10m.sh" && ! bash "$1/measure-hold-10m.sh" stg --to 1 >"$2" 2>&1 &&
+    grep -q "^render.sh: ramp + hold + 1m down is 780s, over the " "$2" && grep -q "^FAIL  run.sh start with 1 pod" "$2"' \
+  _ "$here" "$work/measure.out"
+rm -f "$here/measure-hold-10m.sh"
 start_measure stg
 FAKE_K6_FAIL_AT=2 bash "$here/measure.sh" stg >"$work/measure.out" 2>&1 || bad "measure.sh stg exits 0 with a failed level ($(tail -n 3 "$work/measure.out"))"
 expect "measure.sh: smoke and seed with the domain" grep -q 'make .* eks-seed CONTEXT=svp-stg DOMAIN=stg.aws.svp.example' "$log"

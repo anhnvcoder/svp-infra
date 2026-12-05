@@ -53,6 +53,9 @@ Loại: `chuẩn ngành`, không cần cờ. Thêm vào buổi: tới mốc 3 gi
 Spot mà Karpenter dựng cho tải (chưa có số riêng ở phụ lục nào), MediaConvert của ≥ 30 video seed ([ADR-0066
 §12](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0066-mediaconvert-transcode.md#12-chi-phí)).
 
+Giữ 8 phút là trần khi lên 2 phút, không nâng: access token mà `setup()` của k6 cấp phải sống hết lượt chạy, nếu không lượt kết thúc
+bằng 401. Vì vậy `deploy/k6/cloud/render.sh` của repo code từ chối khi lên + giữ + 1 phút xuống vượt `max_run_seconds` của nó.
+
 ```sh
 aws/scripts/measure.sh stg
 aws/scripts/measure.sh stg --to 1
