@@ -144,8 +144,9 @@ Loại: `chuẩn ngành`, không cần cờ; đoạn Inspector cần `inspector_
 mới, tới $6,8 ở buổi đầu, tới $9 ở buổi cách buổi trước một tháng (dòng `inspector_ecr` của [phụ lục ADR-0071,
 Cờ](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/appendix/0071-paid-features.md#cờ)); phần còn lại chỉ đọc.
 
-(a) Image (ADR-0062): pod kéo image từ ECR của account (policy `svp-registry-mirror` đổi tham chiếu lúc tạo pod, IVP `svp-images` xác minh ở
-ECR bằng Pod Identity của Kyverno); host image theo namespace:
+(a) Image (ADR-0062): pod kéo image từ ECR của account (policy `svp-registry-mirror` đổi tham chiếu lúc tạo pod; ba IVP xác minh ở ECR
+bằng Pod Identity của Kyverno: `svp-images-sig` chữ ký, `svp-images-vuln` attestation `vuln`, `svp-images-prov` attestation provenance);
+host image theo namespace:
 
 ```sh
 AWS_PROFILE=anhnv-stg kubectl --context svp-stg get pods -A -o json |

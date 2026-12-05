@@ -90,7 +90,8 @@ sequenceDiagram
 4. `svp-apps` render chart `argocd/apps` (tầng 2): một Application mỗi component; Application `gateway` đọc chart `svp-service` của
    `svp-backend` ở `revision` mới và values `base/`, `platforms/eks/` của `svp-gitops`.
 5. Application `gateway` (wave 7) sync: Deployment, hay Rollout với release có `canary`, đổi digest. Pod mới qua policy Kyverno
-   `svp-registry-mirror` (đổi image sang ECR của account) và `svp-images` (kiểm chữ ký); thiếu chỗ thì Karpenter cấp node.
+   `svp-registry-mirror` (đổi image sang ECR của account) và ba policy kiểm image: `svp-images-sig` (chữ ký), `svp-images-vuln`
+   (attestation `vuln`), `svp-images-prov` (attestation provenance); thiếu chỗ thì Karpenter cấp node.
 6. Health Lua của `base/argo-cd.yaml` chỉ cho một Application `Healthy` khi nó đã so với đúng spec mới, `Synced` và sync gần nhất
    `Succeeded`. `svp-root` vì thế chỉ Healthy khi mọi wave đã chạy bản mới.
 7. Trigger `on-deployed` của Notifications ghi commit status `argocd/stg` `success` lên commit của `svp-gitops`, bằng GitHub App
