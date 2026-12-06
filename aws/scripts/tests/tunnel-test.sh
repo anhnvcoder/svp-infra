@@ -56,8 +56,10 @@ FAKE
 cat >"$bin/terraform" <<'FAKE'
 #!/usr/bin/env bash
 echo "terraform $*" >>"$FAKE_LOG"
-# It ignores the hangup the test's terminal sends its group when the script exits; Ctrl-C reaches no background job.
-(trap '' HUP && exec sleep 299) </dev/null >/dev/null 2>&1 &
+# The test's terminal sends Ctrl-C and the hangup at exit to the script's whole group, this process included, and bash
+# 5.2 does not keep SIGINT ignored in a background subshell: it ignores both, so only tunnel.sh can stop it. It also
+# closes fd 3, lib.sh's copy of the terminal: on Linux the test's terminal stays open while any process holds it.
+(trap '' INT HUP && exec sleep 299) </dev/null >/dev/null 2>&1 3>&- &
 echo $! >"$FAKE_STATE/bystander"
 case $AWS_PROFILE in anhnv-stg) p=${FAKE_PORT:-6444} ;; *) p=${FAKE_PORT:-6443} ;; esac
 params="{\"host\":[\"ABC.gr7.ap-southeast-1.eks.amazonaws.com\"],\"portNumber\":[\"443\"],\"localPortNumber\":[\"$p\"]}"
