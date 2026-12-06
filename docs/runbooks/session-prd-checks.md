@@ -81,11 +81,14 @@ Loại: `lõi`. Commit status `argocd/prd` (Argo CD Notifications của prd) có
 `svp-gitops`):
 
 ```sh
-AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n argocd get applications.argoproj.io svp-root -o jsonpath='{.status.sync.revision}{"\n"}'
-gh api "repos/anhnvcoder/svp-gitops/commits/<sha trên>/statuses" --jq '.[] | select(.context == "argocd/prd") | "\(.state) \(.created_at)"' | head -n 1
+AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n argocd \
+  get applications.argoproj.io svp-root -o jsonpath='{.status.sync.revision}{"\n"}'
+gh api "repos/anhnvcoder/svp-gitops/commits/<sha trên>/statuses" \
+  --jq '.[] | select(.context == "argocd/prd") | "\(.state) \(.created_at)"' | head -n 1
 ```
 
-Mong `success`; dán lại cả hai dòng.
+Mong dòng đầu (mới nhất) `success`: nó tới sau khi `svp-root` `Synced` `Healthy` và Healthy đã giữ 60 giây (một chu kỳ
+`timeout.reconciliation` của Argo CD), tức vài phút sau pod mới Ready. `pending` thì đọc lại sau 2 phút; dán lại cả hai dòng.
 
 ### Deploy qua GitOps ở prd
 
@@ -98,8 +101,11 @@ GitOps](session-stg-check-release.md#deploy-qua-gitops) của buổi stg, với 
 và digest đọc ở `main` của `svp-gitops`:
 
 ```sh
-svc=feed-service; git -C ../gitops fetch origin
-want=$(git -C ../gitops show "origin/main:envs/prd/images/${svc}.yaml" | sed -n 's/^ *digest: *"\(sha256:[0-9a-f]*\)"/\1/p'); echo "$want"
+svc=feed-service
+git -C ../gitops fetch origin
+want=$(git -C ../gitops show "origin/main:envs/prd/images/${svc}.yaml" |
+  sed -n 's/^ *digest: *"\(sha256:[0-9a-f]*\)"/\1/p')
+echo "$want"
 AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n argocd get applications.argoproj.io "$svc" \
   -o custom-columns=SYNC:.status.sync.status,HEALTH:.status.health.status
 AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n svp get pods -l "app.kubernetes.io/name=$svc" \
@@ -176,24 +182,34 @@ lệnh chỉ in tên sự kiện và bucket, không in bản ghi (bản ghi có 
 ```sh
 L=$SVP_AWS_LOG_ACCOUNT_ID P=$SVP_AWS_PRD_ACCOUNT_ID
 b=svp-cloudtrail-$L-ap-southeast-1
-since=$(awk -F '\t' '$3 == "svp-root-healthy" { t = $1 } END { print t }' "$SVP_SESSION_DIR/timeline.tsv" | tr -d Z)
-org=$(AWS_PROFILE=anhnv-log-ro aws --no-cli-pager s3 ls "s3://$b/AWSLogs/" --region ap-southeast-1 | awk '$2 ~ /^o-/ { sub("/", "", $2); print $2 }')
-AWS_PROFILE=anhnv-log-ro aws --no-cli-pager s3api list-objects-v2 --bucket "$b" --region ap-southeast-1 \
-  --prefix "AWSLogs/$org/$P/CloudTrail/ap-southeast-1/$(date -u +%Y/%m/%d)/" --query 'Contents[].[Key,LastModified]' --output json |
+since=$(awk -F '\t' '$3 == "svp-root-healthy" { t = $1 } END { print t }' \
+  "$SVP_SESSION_DIR/timeline.tsv" | tr -d Z)
+org=$(AWS_PROFILE=anhnv-log-ro aws --no-cli-pager s3 ls "s3://$b/AWSLogs/" \
+  --region ap-southeast-1 | awk '$2 ~ /^o-/ { sub("/", "", $2); print $2 }')
+day=$(date -u +%Y/%m/%d)
+AWS_PROFILE=anhnv-log-ro aws --no-cli-pager s3api list-objects-v2 --bucket "$b" \
+  --region ap-southeast-1 --prefix "AWSLogs/$org/$P/CloudTrail/ap-southeast-1/$day/" \
+  --query 'Contents[].[Key,LastModified]' --output json |
   jq -r --arg s "$since" '(. // [])[] | select(.[1] >= $s) | .[0]' |
-  while read -r k; do AWS_PROFILE=anhnv-log-ro aws --no-cli-pager s3 cp "s3://$b/$k" - --region ap-southeast-1 | gunzip -c; done |
-  jq -r --arg a "$P" '.Records[] | select(.eventCategory == "Data" and .eventSource == "s3.amazonaws.com")
-    | "\(.eventName) \(.requestParameters.bucketName | sub($a; "<account>"))"' | sort | uniq -c
+  while read -r k; do
+    AWS_PROFILE=anhnv-log-ro aws --no-cli-pager s3 cp "s3://$b/$k" - \
+      --region ap-southeast-1 | gunzip -c
+  done |
+  jq -r --arg a "$P" '.Records[]
+    | select(.eventCategory == "Data" and .eventSource == "s3.amazonaws.com")
+    | "\(.eventName) \(.requestParameters.bucketName | sub($a; "<account>"))"' |
+  sort | uniq -c
 ```
 
 Mong, mỗi dòng một số đếm: `PostObject svp-prd-uploads-<account>-ap-southeast-1` (video smoke tải lên bằng form presigned POST), `GetObject
 svp-prd-uploads-…` (MediaConvert, quét malware đọc), `PutObject svp-prd-media-<account>-ap-southeast-1` (output của
 transcode); không dòng `GetObject svp-prd-media-…` (trail chỉ ghi phần ghi của `media`). Rỗng: đọc lại sau 10 phút; ngay
-sau 00:00 UTC đổi ngày trong `--prefix` về ngày trước. Vẫn thiếu một trong ba: dán output và selector của trail `svp-audit`
+sau 00:00 UTC đổi ngày `day` về ngày trước. Vẫn thiếu một trong ba: dán output và selector của trail `svp-audit`
 (`aws/org`) cho AI:
 
 ```sh
-AWS_PROFILE=anhnv-sso aws --no-cli-pager cloudtrail get-event-selectors --trail-name svp-audit --region ap-southeast-1
+AWS_PROFILE=anhnv-sso aws --no-cli-pager cloudtrail get-event-selectors \
+  --trail-name svp-audit --region ap-southeast-1
 ```
 
 ## Phép kiểm nền tảng managed
@@ -306,7 +322,10 @@ Loại: `chuẩn ngành`, không cần đổi cờ. Thêm: một lệnh đọc `
 Từ `env-apply-start` đầu tiên tới `svp-root-healthy` đầu tiên sau nó trong `timeline.tsv` (phút; apply chạy lại sinh mốc lặp):
 
 ```sh
-awk -F '\t' '$3 == "env-apply-start" && !s { s = $2 } $3 == "svp-root-healthy" && s && !e { e = $2 } END { printf "%.0f min\n", (e - s) / 60 }' "$SVP_SESSION_DIR/timeline.tsv"
+awk -F '\t' '
+  $3 == "env-apply-start" && !s { s = $2 }
+  $3 == "svp-root-healthy" && s && !e { e = $2 }
+  END { printf "%.0f min\n", (e - s) / 60 }' "$SVP_SESSION_DIR/timeline.tsv"
 ```
 
 ### Đo 2: failover RDS Multi-AZ
@@ -318,14 +337,18 @@ Failover bằng reboot with failover. Đọc AZ chính và AZ dự phòng, reboo
 đọc sự kiện để lấy thời gian failover, rồi smoke lại để chứng minh service nối lại được:
 
 ```sh
-AWS_PROFILE=anhnv-prd aws --no-cli-pager rds describe-db-instances --db-instance-identifier svp-prd --region ap-southeast-1 \
-  --query 'DBInstances[0].[AvailabilityZone,SecondaryAvailabilityZone,DBInstanceStatus]' --output text
-AWS_PROFILE=anhnv-prd aws --no-cli-pager rds reboot-db-instance --db-instance-identifier svp-prd --force-failover --region ap-southeast-1 \
+az='DBInstances[0].[AvailabilityZone,SecondaryAvailabilityZone,DBInstanceStatus]'
+AWS_PROFILE=anhnv-prd aws --no-cli-pager rds describe-db-instances \
+  --db-instance-identifier svp-prd --region ap-southeast-1 --query "$az" --output text
+AWS_PROFILE=anhnv-prd aws --no-cli-pager rds reboot-db-instance \
+  --db-instance-identifier svp-prd --force-failover --region ap-southeast-1 \
   --query 'DBInstance.DBInstanceStatus' --output text
-AWS_PROFILE=anhnv-prd aws --no-cli-pager rds wait db-instance-available --db-instance-identifier svp-prd --region ap-southeast-1
-AWS_PROFILE=anhnv-prd aws --no-cli-pager rds describe-db-instances --db-instance-identifier svp-prd --region ap-southeast-1 \
-  --query 'DBInstances[0].[AvailabilityZone,SecondaryAvailabilityZone,DBInstanceStatus]' --output text
-AWS_PROFILE=anhnv-prd aws --no-cli-pager rds describe-events --source-type db-instance --source-identifier svp-prd --duration 60 --region ap-southeast-1 \
+AWS_PROFILE=anhnv-prd aws --no-cli-pager rds wait db-instance-available \
+  --db-instance-identifier svp-prd --region ap-southeast-1
+AWS_PROFILE=anhnv-prd aws --no-cli-pager rds describe-db-instances \
+  --db-instance-identifier svp-prd --region ap-southeast-1 --query "$az" --output text
+AWS_PROFILE=anhnv-prd aws --no-cli-pager rds describe-events --source-type db-instance \
+  --source-identifier svp-prd --duration 60 --region ap-southeast-1 \
   --query 'Events[].[Date,Message]' --output text
 AWS_PROFILE=anhnv-prd make -C ../backend eks-smoke CONTEXT=svp-prd DOMAIN=<domain>
 ```
@@ -338,9 +361,11 @@ ghi giây. Alarm `rds-*` nào đổi trạng thái trong lúc đó: đọc lịc
 đối chiếu thư tới `alarm_email`:
 
 ```sh
-AWS_PROFILE=anhnv-prd aws --no-cli-pager cloudwatch describe-alarm-history --history-item-type StateUpdate \
-  --start-date "$(date -u -v-30M +%Y-%m-%dT%H:%M:%SZ)" --region ap-southeast-1 --output text \
-  --query "AlarmHistoryItems[?starts_with(AlarmName, 'svp-prd-rds-')].[Timestamp,AlarmName,HistorySummary]"
+q="AlarmHistoryItems[?starts_with(AlarmName, 'svp-prd-rds-')]"
+q="$q.[Timestamp,AlarmName,HistorySummary]"
+AWS_PROFILE=anhnv-prd aws --no-cli-pager cloudwatch describe-alarm-history \
+  --history-item-type StateUpdate --region ap-southeast-1 --output text \
+  --start-date "$(date -u -v-30M +%Y-%m-%dT%H:%M:%SZ)" --query "$q"
 ```
 
 ### Đo 3: drain một AZ
@@ -356,10 +381,13 @@ node hệ thống cũng vậy): zone của node mới là số đo, không là t
 và đọc Envoy, Kyverno:
 
 ```sh
-AWS_PROFILE=anhnv-prd kubectl --context svp-prd get nodes -L topology.kubernetes.io/zone,eks.amazonaws.com/nodegroup,karpenter.sh/nodepool
-zone=ap-southeast-1a  # một zone của dòng trên
+labels=topology.kubernetes.io/zone,eks.amazonaws.com/nodegroup,karpenter.sh/nodepool
+AWS_PROFILE=anhnv-prd kubectl --context svp-prd get nodes -L "$labels"
+# một zone của dòng trên
+zone=ap-southeast-1a
 AWS_PROFILE=anhnv-prd kubectl --context svp-prd cordon -l topology.kubernetes.io/zone="$zone"
-AWS_PROFILE=anhnv-prd kubectl --context svp-prd drain -l topology.kubernetes.io/zone="$zone" --ignore-daemonsets --delete-emptydir-data \
+AWS_PROFILE=anhnv-prd kubectl --context svp-prd drain \
+  -l topology.kubernetes.io/zone="$zone" --ignore-daemonsets --delete-emptydir-data \
   --timeout=15m 2>&1 | tee "$SVP_SESSION_DIR/drain-$zone.log"
 ```
 
@@ -367,8 +395,10 @@ Terminal thứ hai, trong lúc drain:
 
 ```sh
 AWS_PROFILE=anhnv-prd make -C ../backend eks-smoke CONTEXT=svp-prd DOMAIN=<domain>
-AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n envoy-gateway-system get pods -l gateway.envoyproxy.io/owning-gateway-name=svp -o wide
-AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n kyverno get pods -l app.kubernetes.io/component=admission-controller -o wide
+AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n envoy-gateway-system get pods \
+  -l gateway.envoyproxy.io/owning-gateway-name=svp -o wide
+AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n kyverno get pods \
+  -l app.kubernetes.io/component=admission-controller -o wide
 AWS_PROFILE=anhnv-prd kubectl --context svp-prd get nodeclaims.karpenter.sh
 AWS_PROFILE=anhnv-prd kubectl --context svp-prd get pods -A --field-selector=status.phase=Pending
 ```
@@ -377,7 +407,8 @@ Rồi trả zone về và đọc lại node:
 
 ```sh
 AWS_PROFILE=anhnv-prd kubectl --context svp-prd uncordon -l topology.kubernetes.io/zone="$zone"
-AWS_PROFILE=anhnv-prd kubectl --context svp-prd get nodes -L topology.kubernetes.io/zone,karpenter.sh/nodepool
+AWS_PROFILE=anhnv-prd kubectl --context svp-prd get nodes \
+  -L topology.kubernetes.io/zone,karpenter.sh/nodepool
 ```
 
 Mong: smoke đạt trong lúc drain; luôn còn ít nhất một pod Envoy `Running` và hai pod Kyverno `Running`; drain xong không
@@ -402,30 +433,43 @@ k6 rồi tải 2 pod, giữ 20 phút (seed và đặt lại rate limit là việ
 ```sh
 AWS_PROFILE=anhnv-prd make -C ../backend eks-seed CONTEXT=svp-prd DOMAIN=<domain>
 AWS_PROFILE=anhnv-prd make -C ../backend eks-rl-reset CONTEXT=svp-prd
-AWS_PROFILE=anhnv-prd bash ../backend/deploy/k6/cloud/run.sh --context svp-prd --domain <domain> --pods 2 --ramp 2m --hold 20m start
+AWS_PROFILE=anhnv-prd bash ../backend/deploy/k6/cloud/run.sh \
+  --context svp-prd --domain <domain> --pods 2 --ramp 2m --hold 20m start
 ```
 
 Khi k6 đã qua bậc lên (2 phút), terminal thứ hai (cùng biến của buổi): tạo topic thử bằng `svp-admin` (RF 3, min ISR 2
 của configuration), rồi ghi 3 000 bản ghi, ~10 mỗi giây (~5 phút), log vào thư mục buổi:
 
 ```sh
-AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n svp-data exec deploy/svp-ops -c kafka -- /opt/svp/bin/svp-kafka topics --create --topic svp-durability-check --partitions 3
+AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n svp-data exec deploy/svp-ops -c kafka -- \
+  /opt/svp/bin/svp-kafka topics --create --topic svp-durability-check --partitions 3
 seq 1 3000 | while IFS= read -r i; do echo "$i"; sleep 0.1; done |
-  AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n svp-data exec -i deploy/svp-ops -c kafka -- /opt/svp/bin/svp-kafka console-producer \
-    --topic svp-durability-check --producer-property acks=all --producer-property enable.idempotence=true \
-    --producer-property delivery.timeout.ms=300000 2>&1 | tee "$SVP_SESSION_DIR/msk-reboot-producer.log"
+  AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n svp-data exec -i deploy/svp-ops \
+    -c kafka -- /opt/svp/bin/svp-kafka console-producer \
+    --topic svp-durability-check --producer-property acks=all \
+    --producer-property enable.idempotence=true \
+    --producer-property delivery.timeout.ms=300000 2>&1 |
+  tee "$SVP_SESSION_DIR/msk-reboot-producer.log"
 ```
 
 Trong lúc nó ghi, terminal thứ ba: ARN của cluster, danh sách broker, khởi động lại broker 1, đọc trạng thái tới khi
 `ACTIVE` lại (`REBOOTING_BROKER` trong lúc đó), rồi đọc thời điểm của thao tác:
 
 ```sh
-arn=$(AWS_PROFILE=anhnv-prd aws --no-cli-pager kafka list-clusters-v2 --cluster-name-filter svp-prd --region ap-southeast-1 --query 'ClusterInfoList[0].ClusterArn' --output text)
-AWS_PROFILE=anhnv-prd aws --no-cli-pager kafka list-nodes --cluster-arn "$arn" --region ap-southeast-1 --query 'NodeInfoList[].BrokerNodeInfo.[BrokerId,ClientSubnet]' --output text
-AWS_PROFILE=anhnv-prd aws --no-cli-pager kafka reboot-broker --cluster-arn "$arn" --broker-ids 1 --region ap-southeast-1 --query ClusterOperationArn --output text
-AWS_PROFILE=anhnv-prd aws --no-cli-pager kafka describe-cluster-v2 --cluster-arn "$arn" --region ap-southeast-1 --query ClusterInfo.State --output text
-AWS_PROFILE=anhnv-prd aws --no-cli-pager kafka describe-cluster-operation --cluster-operation-arn <ARN của reboot-broker> --region ap-southeast-1 \
-  --query 'ClusterOperationInfo.[OperationType,OperationState,CreationTime,EndTime]' --output text
+arn=$(AWS_PROFILE=anhnv-prd aws --no-cli-pager kafka list-clusters-v2 \
+  --cluster-name-filter svp-prd --region ap-southeast-1 \
+  --query 'ClusterInfoList[0].ClusterArn' --output text)
+AWS_PROFILE=anhnv-prd aws --no-cli-pager kafka list-nodes --cluster-arn "$arn" \
+  --region ap-southeast-1 --output text \
+  --query 'NodeInfoList[].BrokerNodeInfo.[BrokerId,ClientSubnet]'
+AWS_PROFILE=anhnv-prd aws --no-cli-pager kafka reboot-broker --cluster-arn "$arn" \
+  --broker-ids 1 --region ap-southeast-1 --query ClusterOperationArn --output text
+AWS_PROFILE=anhnv-prd aws --no-cli-pager kafka describe-cluster-v2 --cluster-arn "$arn" \
+  --region ap-southeast-1 --query ClusterInfo.State --output text
+AWS_PROFILE=anhnv-prd aws --no-cli-pager kafka describe-cluster-operation \
+  --cluster-operation-arn <ARN của reboot-broker> --region ap-southeast-1 \
+  --query 'ClusterOperationInfo.[OperationType,OperationState,CreationTime,EndTime]' \
+  --output text
 ```
 
 Khi producer xong và k6 hết giờ giữ: đếm. Tổng end offset của topic thử phải bằng 3 000 (thiếu là mất bản ghi đã xác
@@ -435,15 +479,21 @@ partition của group `engagement-service` `LAG` 0 (đọc lại sau một phút
 (cluster mới mỗi buổi); rồi xoá topic thử, đọc kết quả k6 và xoá Job:
 
 ```sh
-AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n svp-data exec deploy/svp-ops -c kafka -- /opt/svp/bin/svp-kafka get-offsets --topic svp-durability-check --time -1 |
+AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n svp-data exec deploy/svp-ops -c kafka -- \
+  /opt/svp/bin/svp-kafka get-offsets --topic svp-durability-check --time -1 |
   awk -F: '$3 ~ /^[0-9]+$/ { s += $3 } END { print s }'
 grep -c 'Error when sending message' "$SVP_SESSION_DIR/msk-reboot-producer.log"
 grep -c ' WARN ' "$SVP_SESSION_DIR/msk-reboot-producer.log"
-AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n svp-data exec deploy/svp-ops -c kafka -- /opt/svp/bin/svp-kafka consumer-groups --describe --group engagement-service
-AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n svp-data exec deploy/svp-ops -c kafka -- /opt/svp/bin/svp-kafka get-offsets --topic engagement.views.v1.dlq --time -1
-AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n svp-data exec deploy/svp-ops -c kafka -- /opt/svp/bin/svp-kafka topics --delete --topic svp-durability-check
-AWS_PROFILE=anhnv-prd bash ../backend/deploy/k6/cloud/run.sh --context svp-prd --domain <domain> logs
-AWS_PROFILE=anhnv-prd bash ../backend/deploy/k6/cloud/run.sh --context svp-prd --domain <domain> delete
+AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n svp-data exec deploy/svp-ops -c kafka -- \
+  /opt/svp/bin/svp-kafka consumer-groups --describe --group engagement-service
+AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n svp-data exec deploy/svp-ops -c kafka -- \
+  /opt/svp/bin/svp-kafka get-offsets --topic engagement.views.v1.dlq --time -1
+AWS_PROFILE=anhnv-prd kubectl --context svp-prd -n svp-data exec deploy/svp-ops -c kafka -- \
+  /opt/svp/bin/svp-kafka topics --delete --topic svp-durability-check
+AWS_PROFILE=anhnv-prd bash ../backend/deploy/k6/cloud/run.sh \
+  --context svp-prd --domain <domain> logs
+AWS_PROFILE=anhnv-prd bash ../backend/deploy/k6/cloud/run.sh \
+  --context svp-prd --domain <domain> delete
 ```
 
 Mong `3000`, `0` lần gửi hỏng, mọi `LAG` 0, mọi dòng DLQ kết thúc bằng `:0`; số dòng `WARN` (thử lại) chỉ ghi lại. Dán
@@ -463,28 +513,35 @@ bậc lên (2 phút):
 
 ```sh
 AWS_PROFILE=anhnv-prd make -C ../backend eks-rl-reset CONTEXT=svp-prd
-AWS_PROFILE=anhnv-prd bash ../backend/deploy/k6/cloud/run.sh --context svp-prd --domain <domain> --pods 2 --ramp 2m --hold 10m start
+AWS_PROFILE=anhnv-prd bash ../backend/deploy/k6/cloud/run.sh \
+  --context svp-prd --domain <domain> --pods 2 --ramp 2m --hold 10m start
 ```
 
 Rồi, cùng terminal khi k6 đang giữ tải:
 
 ```sh
-AWS_PROFILE=anhnv-prd aws --no-cli-pager elasticache describe-replication-groups --replication-group-id svp-prd --region ap-southeast-1 --output text \
-  --query 'ReplicationGroups[0].NodeGroups[0].NodeGroupMembers[].[CacheClusterId,PreferredAvailabilityZone,CurrentRole]'
-AWS_PROFILE=anhnv-prd aws --no-cli-pager elasticache test-failover --replication-group-id svp-prd --node-group-id 0001 --region ap-southeast-1 \
+members='ReplicationGroups[0].NodeGroups[0].NodeGroupMembers'
+members="${members}[].[CacheClusterId,PreferredAvailabilityZone,CurrentRole]"
+AWS_PROFILE=anhnv-prd aws --no-cli-pager elasticache describe-replication-groups \
+  --replication-group-id svp-prd --region ap-southeast-1 --output text --query "$members"
+AWS_PROFILE=anhnv-prd aws --no-cli-pager elasticache test-failover \
+  --replication-group-id svp-prd --node-group-id 0001 --region ap-southeast-1 \
   --query ReplicationGroup.Status --output text
-AWS_PROFILE=anhnv-prd aws --no-cli-pager elasticache describe-events --source-type replication-group --source-identifier svp-prd --duration 30 \
+AWS_PROFILE=anhnv-prd aws --no-cli-pager elasticache describe-events \
+  --source-type replication-group --source-identifier svp-prd --duration 30 \
   --region ap-southeast-1 --query 'Events[].[Date,Message]' --output text
-AWS_PROFILE=anhnv-prd aws --no-cli-pager elasticache describe-replication-groups --replication-group-id svp-prd --region ap-southeast-1 --output text \
-  --query 'ReplicationGroups[0].NodeGroups[0].NodeGroupMembers[].[CacheClusterId,PreferredAvailabilityZone,CurrentRole]'
+AWS_PROFILE=anhnv-prd aws --no-cli-pager elasticache describe-replication-groups \
+  --replication-group-id svp-prd --region ap-southeast-1 --output text --query "$members"
 AWS_PROFILE=anhnv-prd make -C ../backend eks-smoke CONTEXT=svp-prd DOMAIN=<domain>
 ```
 
 Khi k6 hết giờ giữ, đọc kết quả rồi xoá lượt của mục này:
 
 ```sh
-AWS_PROFILE=anhnv-prd bash ../backend/deploy/k6/cloud/run.sh --context svp-prd --domain <domain> logs
-AWS_PROFILE=anhnv-prd bash ../backend/deploy/k6/cloud/run.sh --context svp-prd --domain <domain> delete
+AWS_PROFILE=anhnv-prd bash ../backend/deploy/k6/cloud/run.sh \
+  --context svp-prd --domain <domain> logs
+AWS_PROFILE=anhnv-prd bash ../backend/deploy/k6/cloud/run.sh \
+  --context svp-prd --domain <domain> delete
 ```
 
 Đọc lại sự kiện tới khi có dòng failover xong; không có dòng nào sau vài phút thì thay `--source-type replication-group`
@@ -514,9 +571,9 @@ và pod thử của mesh); user thử của xác thực qua CloudFront nằm tro
 
 ## Khi một bước đỏ
 
-- **`FAIL  no tunnel …`:** tunnel chưa mở hay đã rớt; mở lại ([Tunnel tới
-API](session-prd-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11))
-  rồi chạy lại đúng bước đó.
+- **`FAIL  no tunnel …`:** tunnel chưa mở, hay vừa rớt và `tunnel.sh prd` chưa mở lại phiên; chờ dòng `session started` mới ở
+  terminal tunnel (chưa chạy thì mở: [Tunnel tới
+  API](session-prd-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11)) rồi chạy lại đúng bước đó.
 - **Smoke đỏ:** dán output; chưa chạy các phép `chuẩn ngành` khi smoke chưa đạt.
 - **Quá 3 giờ của buổi mà chưa đo xong:** bỏ phần đo còn lại, sang [Kết thúc buổi](session-prd.md#kết-thúc-buổi).
 - **Phép kiểm chạy như stg và đỏ:** đọc mục tương ứng của các trang kiểm của buổi stg

@@ -44,6 +44,7 @@ Runbook khi cần, ngoài chuỗi; mỗi trang chỉ có `[Mục lục](README.m
 | [`kms-consolidation.md`](kms-consolidation.md) | Đưa ECR, AMP, log group ứng dụng, EBS về key của AWS; kiểm key cũ không còn ai dùng | Một lần, giữa hai buổi, sau PR đổi key |
 | [`eks-upgrade.md`](eks-upgrade.md) | Nâng một minor EKS, stg trước prd | Giữa các buổi, khi có minor mới |
 | [`break-glass.md`](break-glass.md) | Đường vào khẩn cấp: Identity Center hỏng, việc chỉ root làm được | Khi đường thường hỏng |
+| [`lab-hibernate.md`](lab-hibernate.md) | Ngủ đông sâu: gỡ mọi thứ tính tiền, giữ tổ chức, account, state; dựng lại trước buổi kế | Nghỉ dài, còn định quay lại |
 | [`lab-teardown.md`](lab-teardown.md) | Gỡ có chủ đích nền sống lâu, đóng account | Khi lab kết thúc |
 | [`backup-sandbox-probe.md`](backup-sandbox-probe.md) | Thử AWS Backup ở account sandbox: bằng chứng cho thiết kế backup | Bằng chứng một lần |
 | [`mediaconvert-sandbox-probe.md`](mediaconvert-sandbox-probe.md) | Thử `Probe` và một job MediaConvert ở account sandbox | Bằng chứng một lần |
@@ -89,6 +90,7 @@ bước có hướng dẫn đủ ở runbook ghi bên phải: mọi cách làm �
 | Hạ TTL của zone prd | Một lần mỗi zone, đọc từng bản ghi trước khi đổi | [`edge-setup.md`, Bước (2a)](edge-setup.md#bước-2a-hạ-ttl-của-zone-prd) |
 | Bấm **Confirm subscription** trong email SNS | Token xác nhận chỉ nằm trong email; `verify.sh subscriptions` kiểm | [`org-security-setup.md`, 7e](org-security-setup.md#7e-cảnh-báo-thử), [`edge-setup.md`, Alarm DNSSEC](edge-setup.md#alarm-dnssec) |
 | `sts assume-root`, probe guardrail có bước hoàn tác, cảnh báo thử `create-sample-findings` của org | Ghi hay đổi account, dùng quyền root; người chạy quyết định bước hoàn tác | [`org-security-setup.md`, 7b](org-security-setup.md#7b-root-tập-trung), [7d](org-security-setup.md#7d-phép-thử-guardrail), [7e](org-security-setup.md#7e-cảnh-báo-thử) |
+| Tạm dừng GuardDuty của account thành viên, tắt GuardDuty và Security Hub CSPM của `svp-security` khi ngủ đông | Detector do AWS bật qua delegated admin, ngoài state; chỉ `OrganizationAccountAccessRole` được SCP miễn, account OU Security không có profile ghi | [`lab-hibernate.md`, bước (5)](lab-hibernate.md#bước-5-tạm-dừng-guardduty-của-account-thành-viên), [bước (7)](lab-hibernate.md#bước-7-tắt-guardduty-security-hub-cspm-của-svp-security) |
 | Đường vào khẩn cấp (break-glass) | Chỉ dùng khi đường thường hỏng; mỗi lần dùng sinh email cảnh báo | [`break-glass.md`](break-glass.md) |
 | Bật Cost Explorer lần đầu của một account | Chỉ bật được trên console | [`org-security-setup.md`, 7f](org-security-setup.md#7f-chi-phí-sau-1-và-7-ngày) |
 | Tạo PAT GHCR và token Docker Hub của pull-through cache | Bên thứ ba cấp; `cache-secrets.sh` nhận chúng qua prompt không echo | [`platform-setup.md`, Bước (6)](platform-setup.md#bước-6-credential-của-pull-through-cache) |

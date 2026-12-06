@@ -36,7 +36,7 @@ flowchart LR
 | Nhóm | Script | Khi nào |
 | --- | --- | --- |
 | Dựng tổ chức một lần | [`sso-profiles.sh`](#sso-profilessh), [`accounts.sh`](#accountssh), [`tfvars.sh`](#tfvarssh), [`platform-member.sh`](#platform-membersh), [`cache-secrets.sh`](#cache-secretssh), [`grafana-tokens.sh`](#grafana-tokenssh) | Các runbook dựng một lần; `accounts.sh` mỗi terminal mới |
-| Dựng một env (buổi) | [`session.sh`](#sessionsh) `up`, [`check-account.sh`](#check-accountsh), [`check-dns.sh`](#check-dnssh), [`tf.sh`](#tfsh), [`media-signing-key.sh`](#media-signing-keysh), [`bootstrap.sh`](#bootstrapsh), [`ecr-warm.sh`](#ecr-warmsh) | Bước 1–15 của mỗi buổi |
+| Dựng một env (buổi) | [`session.sh`](#sessionsh) `up`, [`check-account.sh`](#check-accountsh), [`check-dns.sh`](#check-dnssh), [`tf.sh`](#tfsh), [`media-signing-key.sh`](#media-signing-keysh), [`bootstrap.sh`](#bootstrapsh), [`ecr-warm.sh`](#ecr-warmsh), [`tunnel.sh`](#tunnelsh) | Bước 1–15 của mỗi buổi; `tunnel.sh` ở terminal riêng từ sau bước 9 tới hết bước 22 |
 | Kiểm | [`session.sh`](#sessionsh) `check`, [`measure.sh`](#measuresh), [`preflight.sh`](#preflightsh), [`verify.sh`](#verifysh), [`restore-drill.sh`](#restore-drillsh) `backup\|rds\|s3` | Trước buổi, bước 16–19, sau mỗi runbook dựng |
 | Gỡ | [`session.sh`](#sessionsh) `down`, [`pre-destroy.sh`](#pre-destroysh), [`tf.sh`](#tfsh) `destroy`, [`restore-drill.sh`](#restore-drillsh) `cleanup`, [`sweep.sh`](#sweepsh) | Bước 20–31 của mỗi buổi |
 
@@ -53,8 +53,9 @@ Ba file không chạy riêng: [`lib.sh`](#libsh-profilessh-teststestlibsh) (hàm
   qua: file trong đó có domain thật). `timeline.tsv` ở đó giữ mốc của buổi: giờ UTC, giây epoch, tên mốc.
 - **Kiểm account trước:** script chạm account gọi `check_account` của `lib.sh` trước mọi lệnh khác: account của profile phải là số trong
   `SVP_AWS_<ENV>_ACCOUNT_ID`.
-- **Tunnel:** script tới API của cluster kiểm `127.0.0.1:6444` (prd `6443`) trước lệnh đầu tới API, dừng với `FAIL no tunnel …` khi
-  tunnel chưa mở ([Tunnel tới API](../runbooks/session-stg-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11)).
+- **Tunnel:** script tới API của cluster hỏi API qua `https://127.0.0.1:6444/livez` (prd `6443`) trước lệnh đầu tới API, dừng với
+  `FAIL no tunnel …` khi không có câu trả lời HTTP; [`tunnel.sh`](#tunnelsh) giữ tunnel mở
+  ([Tunnel tới API](../runbooks/session-stg-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11)).
 - **Test:** script buổi thử trong `session-test.sh`; script dựng có `<tên>-test.sh`, cả hai trong `aws/scripts/tests/`.
   `make session-test` chạy tất cả với `aws`, `terraform`, `kubectl`, `gh` giả.
 
@@ -74,6 +75,8 @@ Ba file không chạy riêng: [`lib.sh`](#libsh-profilessh-teststestlibsh) (hàm
 - **Các bước của `up`:** `preflight.sh plugin`, `check-account.sh`, `check-dns.sh`, `tf.sh account init`, `plan --open`, `apply`,
   `tf.sh env init`, `media-signing-key.sh new a`, `tf.sh env plan`, `apply`, `media-signing-key.sh activate a`, `bootstrap.sh secrets`,
   làm nóng cache (`deploy/ci/image-list.sh` của repo code rồi `ecr-warm.sh`), `tf.sh gitops init`, `plan`, `apply`, `bootstrap.sh wait`.
+  Ngay sau `tf.sh env apply` xanh, `up` in dòng `note  open the tunnel now: …`: mở [`tunnel.sh`](#tunnelsh) ở terminal 2; `up` không tự
+  mở tunnel.
   `up prd` mở bằng hai bước tay ([Đổi cờ prd](../runbooks/session-prd.md#đổi-cờ-prd-trước-buổi),
   [Cổng promote prd](../runbooks/session-prd.md#cổng-promote-prd-trước-mọi-lệnh-tốn-tiền) bước 1–3) và `preflight.sh promote`.
 - **Các bước của `down`:** `pre-destroy.sh`, `tf.sh gitops plan --destroy`, `destroy`, `tf.sh env plan --teardown`, `apply --teardown`,
@@ -109,8 +112,27 @@ Ba file không chạy riêng: [`lib.sh`](#libsh-profilessh-teststestlibsh) (hàm
   mốc, và chạy lại khi lệnh dừng trước `check-account.sh`.
 - **Test:** `session-test.sh`, mục `session.sh up, check, down`: các script của bước là lệnh giả trong một cây riêng, terminal giả bằng
   `pty` của `python3`; thử thứ tự khớp bảng Thứ tự của runbook, hai lần hỏi, từ chối khi stdin không phải terminal, chạy tiếp từ mốc, dừng ở
-  bước đỏ, nhắc tunnel, các bước riêng của prd, `check` chỉ đọc và đỏ đúng phép, dòng `HAND` theo env; `check-account.sh` thật (với `aws`
-  giả) mở timeline bằng một mốc `session-start`; mục `--print` giữ đầu ra cũ.
+  bước đỏ, nhắc tunnel (trước bước cần tunnel, và dòng mở `tunnel.sh` ngay sau env apply), các bước riêng của prd, `check` chỉ đọc
+  và đỏ đúng phép, dòng `HAND` theo env; `check-account.sh` thật (với `aws` giả) mở timeline bằng một mốc `session-start`; mục
+  `--print` giữ đầu ra cũ.
+
+### `tunnel.sh`
+
+- **Làm gì, vì sao:** giữ tunnel SSM tới endpoint private của API mở suốt buổi. Chạy output `api_tunnel_command` của `aws/envs/<env>`,
+  mỗi 30 giây hỏi API qua tunnel; không có câu trả lời HTTP thì dừng phiên của chính nó và mở phiên mới. Session Manager đóng phiên sau
+  idle timeout trong khi cổng local vẫn nghe, nên chỉ mở tay một lần thì tunnel chết giữa buổi
+  ([`operations.md`](operations.md#tunnelsh)).
+- **Khi nào:** ngay khi `session.sh up` in `note  open the tunnel now: …` (sau bước 9), ở terminal riêng, tới hết bước 22.
+- **Lệnh:** `aws/scripts/tunnel.sh [--print] stg|prd`; Ctrl-C để dừng.
+- **Đầu vào:** profile và biến account của env; root `aws/envs/<env>` đã apply và `init` (đọc output); Session Manager plugin.
+- **Trong AWS:** mở phiên Session Manager tới bastion (sự kiện `StartSession` trong CloudTrail); không đổi tài nguyên nào.
+- **Output đúng:** `<giờ UTC>  session started (pid <pid>), tunnel to the API of svp-stg on 127.0.0.1:6444`, rồi output của plugin; khi
+  tunnel rớt, `<giờ UTC>  no HTTP answer from the API through 127.0.0.1:6444; stopping session <pid>, opening a new one` và một dòng
+  `session started` mới.
+- **Đỏ thì:** `FAIL 127.0.0.1:6444 is held by another process`: dừng tunnel kia ở terminal của nó (`lsof -nP -iTCP:6444 -sTCP:LISTEN`
+  chỉ tiến trình), chạy lại. `FAIL terraform output api_tunnel_command …`: root env chưa apply hay chưa `tf.sh <env> env init`.
+- **Chạy lại:** an toàn; một tunnel mỗi env, script từ chối khi cổng đã có người giữ.
+- **Test:** `tunnel-test.sh`.
 
 ### `check-account.sh`
 
@@ -404,7 +426,8 @@ Ba file không chạy riêng: [`lib.sh`](#libsh-profilessh-teststestlibsh) (hàm
 ## `lib.sh`, `profiles.sh`, `tests/testlib.sh`
 
 - **`lib.sh`:** mọi script buổi nạp nó. Giữ `env_table` (nơi duy nhất các env khác nhau, [Bảng env](operations.md#bảng-env-của-libsh)),
-  `--print`, các hàm `ok`, `FAIL`, `mark`, `check_account`, `need_tunnel`, `session_dir`, và đặt `AWS_PAGER=""` để AWS CLI không mở `less`.
+  `--print`, các hàm `ok`, `FAIL`, `mark`, `check_account`, `tunnel_alive`, `need_tunnel`, `session_dir`, và đặt `AWS_PAGER=""` để AWS
+  CLI không mở `less`.
 - **`profiles.sh`:** bảng profile của các account ngoài env của buổi (profile chỉ đọc, account log), cho script chạy lệnh dưới profile
   khác.
 - **`tests/testlib.sh`:** bộ chung của các `*-test.sh`: cây tạm, lệnh giả trên PATH, `HOME` và `AWS_CONFIG_FILE` trỏ vào cây đó,

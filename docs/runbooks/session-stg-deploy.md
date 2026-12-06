@@ -173,7 +173,8 @@ Lỗi apply đã biết, không sửa bằng `plan` lại:
 Import association SCRAM (ARN cluster đọc từ chính account, không in account khác). Khối này chỉ import, không plan hay apply:
 
 ```sh
-arn=$(AWS_PROFILE=anhnv-stg aws --no-cli-pager kafka list-clusters-v2 --cluster-name-filter svp-stg --region ap-southeast-1 \
+arn=$(AWS_PROFILE=anhnv-stg aws --no-cli-pager kafka list-clusters-v2 \
+  --cluster-name-filter svp-stg --region ap-southeast-1 \
   --query 'ClusterInfoList[0].ClusterArn' --output text)
 aws/scripts/tf.sh stg env import module.msk.aws_msk_scram_secret_association.this "$arn"
 ```
@@ -211,28 +212,46 @@ dưới ID đó, ghi ID và khoá riêng vào entry `svp/stg/media-signing` (kh�
 
 Loại: `lõi`. Endpoint công khai của API tắt ở cả hai env (ADR-0055 §2): máy tới endpoint private qua phiên port forwarding của
 Session Manager tới bastion `t4g.nano` trong subnet private (module `ssm-bastion`), cổng local `127.0.0.1:6444` (prd `6443`, cột
-`tunnel` của `env_table`: một lệnh nhầm context không bao giờ tới cluster kia). Mở ở **một terminal riêng**
-(mới mở, ở thư mục chứa các clone như khối [Mở terminal](session-stg.md#mở-terminal)), giữ chạy tới hết bước 22 (Ctrl-C để đóng):
+`tunnel` của `env_table`: một lệnh nhầm context không bao giờ tới cluster kia). Mở ngay khi `session.sh up stg` in dòng
+`note  open the tunnel now: …` (sau bước 9 `tf.sh stg env apply`), ở **một terminal riêng** (mới mở, ở thư mục chứa các clone như khối
+[Mở terminal](session-stg.md#mở-terminal)), giữ chạy tới hết bước 22 (Ctrl-C để đóng):
 
 ```sh
 cd infra
-eval "$(AWS_PROFILE=anhnv-stg terraform -chdir=aws/envs/stg output -raw api_tunnel_command)"
+aws/scripts/tunnel.sh stg
 ```
 
-- **Mong đợi:** lệnh của output có sẵn profile `anhnv-stg` và `--region`; phiên chạy tiếp, không in lỗi. Context `svp-stg` do
-  `bootstrap.sh stg secrets` (và `pre-destroy.sh stg`) ghi: server `https://127.0.0.1:6444`, TLS server name là host của endpoint private.
-  Root `aws/gitops/stg` đi qua cùng tunnel (`api_server_url` của `aws/gitops/stg/stg.tfvars`). Mọi lệnh `kubectl` tay của buổi chạy khi
-  tunnel mở.
+- **Làm gì:** script kiểm account, đọc output `api_tunnel_command` của `aws/envs/stg` (lệnh `aws ssm start-session` có sẵn profile
+  `anhnv-stg`, `--region`, cổng 6444), chạy phiên đó, rồi mỗi 30 giây hỏi API qua tunnel
+  (`curl -sk --max-time 5 … https://127.0.0.1:6444/livez`). Có câu trả lời HTTP (kể cả `401`) là tunnel sống; không có (mã `000`) thì
+  dừng phiên của chính nó, in một dòng có giờ UTC và mở phiên mới. Lý do: Session Manager đóng phiên sau idle timeout trong khi cổng
+  local vẫn nghe ([Tunnel SSM rớt](../handbook/16-stg-session.md#tunnel-ssm-rớt)).
+- **Mong đợi:**
+
+  ```text
+  <giờ UTC>  session started (pid <pid>), tunnel to the API of svp-stg on 127.0.0.1:6444
+  Starting session with SessionId: …
+  Port 6444 opened …
+  ```
+
+  Khi tunnel rớt, thêm hai dòng `<giờ UTC>  no HTTP answer from the API through 127.0.0.1:6444; stopping session …, opening a new one`
+  và `<giờ UTC>  session started …`. Context `svp-stg` do `bootstrap.sh stg secrets` (và `pre-destroy.sh stg`) ghi: server
+  `https://127.0.0.1:6444`, TLS server name là host của endpoint private. Root `aws/gitops/stg` đi qua cùng tunnel (`api_server_url` của
+  `aws/gitops/stg/stg.tfvars`). Mọi lệnh `kubectl` tay của buổi chạy khi tunnel mở.
 - **Bẫy:** mọi script cần API (`bootstrap.sh stg wait`, `tf.sh stg gitops plan|apply|plan --destroy|destroy`, `measure.sh stg`,
-  `pre-destroy.sh stg`) kiểm `127.0.0.1:6444` trước lệnh đầu tới API và dừng với `FAIL no tunnel …` khi tunnel chưa mở hay đã rớt (phiên SSM
-  hết hạn): mở lại tunnel rồi chạy lại đúng bước đó.
-- **Bẫy (tunnel rớt giữa bước):** `kubectl` báo `EOF`, `TLS handshake timeout` hay `connection refused` tới `127.0.0.1:6444`, terminal
-  thứ hai đã thoát hay treo ở `Starting session with SessionId` (không tới `Port 6444 opened`). Ctrl-C ở terminal thứ hai, chạy lại khối
-  trên ở đó. `bootstrap.sh stg wait` không cần chạy lại: mỗi lần chờ nó hỏi lại API tới hạn của nó, nên tự đi tiếp khi tunnel có lại; bước
-  khác dừng với `FAIL` thì chạy lại đúng bước đó. Rớt lặp lại: kiểm bản plugin (`aws/scripts/preflight.sh plugin`, điều kiện 3 của
-  [trang chủ](session-stg.md#điều-kiện-trước)): bản cũ hơn 1.2.896 rớt nhiều lần trong một buổi.
+  `pre-destroy.sh stg`, `session.sh check stg`) hỏi API qua `127.0.0.1:6444` như trên trước lệnh đầu tới API và dừng với
+  `FAIL no tunnel …` khi không có câu trả lời HTTP (tunnel chưa mở, hay vừa rớt và `tunnel.sh` chưa mở lại): chờ dòng `session started`
+  mới ở terminal tunnel rồi chạy lại đúng bước đó. `bootstrap.sh stg wait` không cần chạy lại: mỗi lần chờ nó hỏi lại API tới hạn của
+  nó, nên tự đi tiếp khi tunnel có lại.
+- **Bẫy (cổng đã bị giữ):** `FAIL 127.0.0.1:6444 is held by another process`: một tunnel mở tay bằng `eval` của output
+  `api_tunnel_command` hay một `tunnel.sh` khác còn chạy. `lsof -nP -iTCP:6444 -sTCP:LISTEN` cho biết tiến trình; dừng nó ở
+  terminal của nó (Ctrl-C), rồi chạy lại `tunnel.sh stg`.
+- **Bẫy (rớt liên tục):** dòng `no HTTP answer` lặp lại mỗi 30 giây và phiên mới không tới `Port 6444 opened`: kiểm bản plugin
+  (`aws/scripts/preflight.sh plugin`, điều kiện 3 của [trang chủ](session-stg.md#điều-kiện-trước); bản cũ hơn 1.2.896 rớt nhiều lần trong
+  một buổi) và phiên SSO của profile (`AWS_PROFILE=anhnv-stg aws sso login`).
 - **Bẫy (port-forward đi chung tunnel):** `kubectl port-forward` (Argo CD UI, Grafana) chạy qua cùng phiên SSM với lệnh của script; khi
-  tunnel rớt, port-forward chết theo. Chỉ mở port-forward lúc cần xem, tắt (Ctrl-C) khi xong, và mở lại sau khi tunnel đã mở lại.
+  tunnel rớt, port-forward chết theo. Chỉ mở port-forward lúc cần xem, tắt (Ctrl-C) khi xong, và mở lại sau khi `tunnel.sh` đã mở phiên
+  mới.
 
 ## 11. Giá trị secret
 
@@ -368,10 +387,13 @@ Mở `https://localhost:8080` (cert tự ký của Argo CD: trình duyệt cản
 `Progressing`. Xong thì Ctrl-C và `printf '' | pbcopy`. Hỏi thẳng một resource (Application, rồi object nó tạo):
 
 ```sh
-cols='NAME:.metadata.name,WAVE:.metadata.annotations.argocd\.argoproj\.io/sync-wave,SYNC:.status.sync.status'
+cols='NAME:.metadata.name'
+cols="${cols},WAVE:.metadata.annotations.argocd\.argoproj\.io/sync-wave"
+cols="${cols},SYNC:.status.sync.status,HEALTH:.status.health.status"
 AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n argocd get applications.argoproj.io \
-  -o "custom-columns=$cols,HEALTH:.status.health.status"
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg get pods -A --field-selector=status.phase!=Running,status.phase!=Succeeded
+  -o "custom-columns=${cols}"
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg get pods -A \
+  --field-selector=status.phase!=Running,status.phase!=Succeeded
 ```
 
 - **Mong đợi:** Application lên theo wave (wave nhỏ Healthy trước); pod `Pending` ngắn trong lúc Karpenter dựng node.
@@ -389,7 +411,8 @@ Kiểm account trước (cột `Account` phải bằng `$SVP_AWS_STG_ACCOUNT_ID`
 
 ```sh
 cd aws/envs/stg                                          # từ infra/, thư mục của terminal buổi
-AWS_PROFILE=anhnv-stg aws --no-cli-pager sts get-caller-identity --region ap-southeast-1 --query '{Account:Account,Arn:Arn}' --output table
+AWS_PROFILE=anhnv-stg aws --no-cli-pager sts get-caller-identity --region ap-southeast-1 \
+  --query '{Account:Account,Arn:Arn}' --output table
 echo "$SVP_AWS_STG_ACCOUNT_ID"
 ```
 
@@ -397,9 +420,12 @@ Dựng:
 
 ```sh
 cp example.auto.tfvars.example stg.auto.tfvars          # rồi sửa bốn giá trị
-AWS_PROFILE=anhnv-stg terraform init -reconfigure -backend-config=../../backend-stg.hcl -backend-config=key=aws/stg/terraform.tfstate
-export SVP_SESSION_DIR="$(git rev-parse --show-toplevel)/.session/$(date -u +%Y%m%dT%H%M%SZ)"  # thư mục buổi đang dở
-../../scripts/media-signing-key.sh stg new a     # plan reads slot a's public key from media-signing.auto.tfvars.json
+AWS_PROFILE=anhnv-stg terraform init -reconfigure -backend-config=../../backend-stg.hcl \
+  -backend-config=key=aws/stg/terraform.tfstate
+# thư mục buổi đang dở
+export SVP_SESSION_DIR="$(git rev-parse --show-toplevel)/.session/$(date -u +%Y%m%dT%H%M%SZ)"
+# plan reads slot a's public key from media-signing.auto.tfvars.json
+../../scripts/media-signing-key.sh stg new a
 AWS_PROFILE=anhnv-stg \
 TF_VAR_account_id="$SVP_AWS_STG_ACCOUNT_ID" \
 TF_VAR_log_archive_account_id="$SVP_AWS_LOG_ACCOUNT_ID" \

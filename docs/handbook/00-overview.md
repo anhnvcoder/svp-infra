@@ -121,7 +121,8 @@ flowchart LR
 #### Đường tới API EKS
 
 Endpoint công khai của API tắt ở cả hai env. Máy của người học mở phiên port forwarding của Session Manager tới bastion `t4g.nano` trong
-subnet private (module `ssm-bastion`, output `api_tunnel_command`); security group của API nhận 443 từ security group của bastion.
+subnet private (module `ssm-bastion`, output `api_tunnel_command`, chạy và mở lại khi rớt bằng `aws/scripts/tunnel.sh <env>`); security
+group của API nhận 443 từ security group của bastion.
 `kubectl`, script buổi và provider của root `aws/gitops/<env>` gọi `https://127.0.0.1:<cổng>` (stg 6444, prd 6443: cột `tunnel` của
 `env_table`), TLS server name là host của endpoint private. Chi tiết:
 chương [09. Env và mạng](09-envs-network.md).

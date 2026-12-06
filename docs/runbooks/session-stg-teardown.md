@@ -178,10 +178,14 @@ bước này.
 
   ```sh
   aws/scripts/check-account.sh stg
-  AWS_PROFILE=anhnv-stg aws --no-cli-pager backup describe-backup-job --backup-job-id <id> --region ap-southeast-1 --query '[State,PercentDone]' --output text
-  AWS_PROFILE=anhnv-stg aws --no-cli-pager backup stop-backup-job --backup-job-id <id> --region ap-southeast-1
-  AWS_PROFILE=anhnv-stg aws --no-cli-pager backup describe-copy-job --copy-job-id <id> --region ap-southeast-1 --query 'CopyJob.State' --output text
-  AWS_PROFILE=anhnv-stg aws --no-cli-pager backup describe-restore-job --restore-job-id <id> --region ap-southeast-1 --query Status --output text
+  AWS_PROFILE=anhnv-stg aws --no-cli-pager backup describe-backup-job --backup-job-id <id> \
+    --region ap-southeast-1 --query '[State,PercentDone]' --output text
+  AWS_PROFILE=anhnv-stg aws --no-cli-pager backup stop-backup-job --backup-job-id <id> \
+    --region ap-southeast-1
+  AWS_PROFILE=anhnv-stg aws --no-cli-pager backup describe-copy-job --copy-job-id <id> \
+    --region ap-southeast-1 --query 'CopyJob.State' --output text
+  AWS_PROFILE=anhnv-stg aws --no-cli-pager backup describe-restore-job --restore-job-id <id> \
+    --region ap-southeast-1 --query Status --output text
   ```
 
 ### Destroy tay một root (không qua script)
@@ -197,7 +201,8 @@ TF_VAR_account_id="$SVP_AWS_STG_ACCOUNT_ID" \
 TF_VAR_log_archive_account_id="$SVP_AWS_LOG_ACCOUNT_ID" \
 TF_VAR_backup_account_id="$SVP_AWS_BACKUP_ACCOUNT_ID" \
   terraform plan -destroy -input=false -var-file=stg.tfvars -out=stg-destroy.tfplan
-AWS_PROFILE=anhnv-stg terraform show -no-color stg-destroy.tfplan > "$SVP_SESSION_DIR/stg-destroy-plan.txt"
+AWS_PROFILE=anhnv-stg terraform show -no-color stg-destroy.tfplan \
+  > "$SVP_SESSION_DIR/stg-destroy-plan.txt"
 ```
 
 Đọc `stg-destroy-plan.txt` như file text của bước 26: `0 to add, 0 to change`, chỉ tài nguyên của `aws/envs/stg`. Đúng thì apply:

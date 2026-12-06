@@ -185,6 +185,10 @@ run_steps() {
           fail "step $n is red: fix what its FAIL line says, then aws/scripts/session.sh $cmd $env_name (it runs step $n, aws/scripts/$script $rest, again)"
         ;;
     esac
+    # The API exists from here on; a tunnel opened now is up before the first step that needs it.
+    if [ -n "$tunnel_port" ] && [ "$script $rest" = "tf.sh $env_name env apply" ]; then
+      note "open the tunnel now: in terminal 2, from the root of this repository, run aws/scripts/tunnel.sh $env_name and keep it running"
+    fi
     if [ "$plan" != - ]; then
       if [ ! -f "$infra_root/$plan" ]; then
         note "step $n wrote no plan ($plan): nothing for the next step to apply"

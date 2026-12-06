@@ -239,6 +239,11 @@ Phép kiểm cộng, mỗi cột với tổng sẵn có của trang (các bảng
 | **Cả tổ chức** | | | **~31,1 tháng 1; ~39,4 tháng 6** (dùng thử tháng đầu không trừ) | ADR-0078 phụ lục "Chi phí", "Tháng không buổi" |
 | Đo, tháng 11/2026 (ngày không buổi, mỗi ngày) | Theo account: stg 0,20, prd 0,26, management 0,07, `svp-log-archive` 0,09, `svp-security` 0,03, `svp-backup` 0,03 | USD mỗi ngày | 0,68 mỗi ngày ≈ 20 mỗi tháng (ước ~31,1 tháng 1) | Cost Explorer, tháng 11/2026 |
 
+**Ngủ đông sâu** (nghỉ dài, account giữ lại): gỡ theo [`lab-hibernate.md`](../runbooks/lab-hibernate.md), phí giữ chỉ còn ba key
+(`alias/svp-tfstate`, `alias/svp-cloudtrail`, key home region của `alias/svp-log-archive`), lưu trữ log của Log Archive và bucket
+state: ước ~4,2 USD mỗi tháng theo đơn giá của bảng trên, chưa đo. Thứ giữ lại và nguồn: mục
+[Giữ lại và phí](../runbooks/lab-hibernate.md#giữ-lại-và-phí) của runbook đó.
+
 **Phí một buổi** (4 giờ, một env):
 
 | Root | Khoản chính | stg | prd (giá trị production) | Nguồn |

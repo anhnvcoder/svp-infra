@@ -142,21 +142,24 @@ aws/scripts/media-signing-key.sh prd activate a
 Loại: `lõi`.
 
 Như mục [Tunnel tới API](session-stg-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11) của buổi stg, với cổng `127.0.0.1:6443`
-của prd (`api_tunnel_port` của `prd.tfvars`; stg `6444`). Mở ở **một terminal riêng** (mới mở, ở thư mục chứa các clone như khối
+của prd (`api_tunnel_port` của `prd.tfvars`; stg `6444`). Mở ngay khi `session.sh up prd` in dòng `note  open the tunnel now: …`
+(sau bước 9 `tf.sh prd env apply`), ở **một terminal riêng** (mới mở, ở thư mục chứa các clone như khối
 [Mở terminal](session-prd.md#mở-terminal)), giữ chạy tới hết bước 22 (Ctrl-C để đóng):
 
 ```sh
 cd infra
-eval "$(AWS_PROFILE=anhnv-prd terraform -chdir=aws/envs/prd output -raw api_tunnel_command)"
+aws/scripts/tunnel.sh prd
 ```
 
+- **Làm gì:** như stg: script kiểm account, chạy phiên `api_tunnel_command` của `aws/envs/prd` (profile `anhnv-prd`, cổng 6443),
+  rồi mỗi 30 giây hỏi API qua tunnel; không có câu trả lời HTTP (mã `000`) thì dừng phiên của chính nó và mở phiên mới.
 - **Kiểm:** context `svp-prd`: server `https://127.0.0.1:6443`, TLS server name là host của endpoint private. Root `aws/gitops/prd` tới
   API qua cùng tunnel (`api_server_url = "https://127.0.0.1:6443"` của `aws/gitops/prd/prd.tfvars`, TLS server name tính từ
   `cluster_endpoint` của state root env). Vì sao tunnel và cổng mỗi env:
   [09. Env và mạng](../handbook/09-envs-network.md#kịch-bản-thực-tế).
-- **Bẫy:** `FAIL  no tunnel on 127.0.0.1:6443 …` của một script là tunnel chưa mở hay đã rớt: mở lại rồi chạy lại đúng bước đó.
-  Tunnel rớt giữa bước, bản plugin tối thiểu, port-forward đi chung tunnel: như các **Bẫy** của mục stg đó (`bootstrap.sh prd wait` tự
-  hỏi lại khi tunnel có lại).
+- **Bẫy:** `FAIL  no tunnel on 127.0.0.1:6443 …` của một script là tunnel chưa mở hay vừa rớt và `tunnel.sh` chưa mở lại: chờ dòng
+  `session started` mới ở terminal tunnel (chưa chạy thì mở) rồi chạy lại đúng bước đó. Cổng đã bị giữ, rớt liên tục, port-forward
+  đi chung tunnel: như các **Bẫy** của mục stg đó, với cổng `6443` (`bootstrap.sh prd wait` tự hỏi lại khi tunnel có lại).
 
 ## Bước 11: secret và làm nóng cache
 
@@ -240,18 +243,25 @@ thư mục buổi khác.
 Kiểm account trước (cột `Account` phải bằng `$SVP_AWS_PRD_ACCOUNT_ID`, `Arn` là role SSO `SvpAdmin`; khác thì dừng):
 
 ```sh
-cd aws/envs/prd                                          # từ infra/, thư mục của terminal buổi
-AWS_PROFILE=anhnv-prd aws --no-cli-pager sts get-caller-identity --region ap-southeast-1 --query '{Account:Account,Arn:Arn}' --output table
+# từ infra/, thư mục của terminal buổi
+cd aws/envs/prd
+AWS_PROFILE=anhnv-prd aws --no-cli-pager sts get-caller-identity \
+  --region ap-southeast-1 --query '{Account:Account,Arn:Arn}' --output table
 echo "$SVP_AWS_PRD_ACCOUNT_ID"
 ```
 
 Dựng:
 
 ```sh
-cp example.auto.tfvars.example prd.auto.tfvars          # rồi sửa bốn giá trị
-AWS_PROFILE=anhnv-prd terraform init -reconfigure -backend-config=../../backend-prd.hcl -backend-config=key=aws/prd/terraform.tfstate
-export SVP_SESSION_DIR="$(git rev-parse --show-toplevel)/.session/$(date -u +%Y%m%dT%H%M%SZ)"  # thư mục buổi đang dở
-../../scripts/media-signing-key.sh prd new a     # plan reads slot a's public key from media-signing.auto.tfvars.json
+# chép mẫu, rồi sửa bốn giá trị
+cp example.auto.tfvars.example prd.auto.tfvars
+AWS_PROFILE=anhnv-prd terraform init -reconfigure \
+  -backend-config=../../backend-prd.hcl -backend-config=key=aws/prd/terraform.tfstate
+# thư mục buổi đang dở
+root=$(git rev-parse --show-toplevel)
+export SVP_SESSION_DIR="${root}/.session/$(date -u +%Y%m%dT%H%M%SZ)"
+# plan reads slot a's public key from media-signing.auto.tfvars.json
+../../scripts/media-signing-key.sh prd new a
 AWS_PROFILE=anhnv-prd \
 TF_VAR_account_id="$SVP_AWS_PRD_ACCOUNT_ID" \
 TF_VAR_log_archive_account_id="$SVP_AWS_LOG_ACCOUNT_ID" \

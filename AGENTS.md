@@ -11,7 +11,8 @@ quyết định chung của lab nằm ở `docs/` của repo code (bản clone `
 
 - **AI chỉ chạy:** `make check` (các nhóm `check-terraform`, `check-lint`, `check-test`, `check-scripts` và từng target của chúng:
   `fmt-check`, `validate`, `tflint`, `tfdocs-check`, `trivy`, `shellcheck`, `zizmor`, `docs-check`, `diagrams-check`,
-  `session-test`, `test-guard`, `test`, `ci-plan-test`, `infracost-test`, `inventory-check`, `inventory-test`), `make fmt`, `make tfdocs`
+  `session-test`, `test-guard`, `test`, `ci-plan-test`, `infracost-test`, `inventory-check`, `inventory-test`, `runbook-lines-test`),
+  `make fmt`, `make tfdocs`
   (terraform-docs, chỉ đọc `.tf`), `make diagrams` (D2, chỉ đọc `.d2`), `make inventory` (plan của `terraform test` trên provider giả
   của mọi root, trong bản chép đã bỏ file cá nhân, container `--network none`, không credential; ghi `docs/reference/inventory.md` và
   `docs/diagrams/inventory/`), `make shellcheck SH='<file …>'` (một script đang sửa),
@@ -78,8 +79,9 @@ quyết định chung của lab nằm ở `docs/` của repo code (bản clone `
   ECR mà bảng role của ADR đó giao cho repo nguồn và mục đích của nó (`ci_roles` ở `locals` của `aws/accounts/<env>`, module `registry`);
   role, trust và quyền là code ở đây, người học apply. Thêm ngoại lệ khác thì phải có ADR trước.
 - **API EKS chỉ qua tunnel:** endpoint công khai của API tắt ở cả hai env; lệnh viết sẵn tới cluster (`kubectl`, script buổi, root
-  `aws/gitops/<env>`) đi qua tunnel SSM tới bastion (output `api_tunnel_command` của `aws/envs/<env>`), mỗi env một cổng local (cột `tunnel`
-  của `env_table`: stg `6444`, prd `6443`). Không bật lại endpoint công khai, không cho hai env chung một cổng; AI không mở tunnel.
+  `aws/gitops/<env>`) đi qua tunnel SSM tới bastion (output `api_tunnel_command` của `aws/envs/<env>`, người học giữ mở bằng
+  `aws/scripts/tunnel.sh <env>`), mỗi env một cổng local (cột `tunnel` của `env_table`: stg `6444`, prd `6443`). Không bật lại endpoint
+  công khai, không cho hai env chung một cổng; AI không mở tunnel.
 
 ## Quy ước
 

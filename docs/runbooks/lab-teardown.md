@@ -15,6 +15,9 @@
 `-target` theo thứ tự, và xoá dữ liệu không khôi phục được; mỗi bước là quyết định của người học sau khi đọc lệnh. Mọi lệnh chạy từ gốc
 repo (`infra/`) trừ chỗ ghi `cd`. Vì sao mỗi root tồn tại: [handbook](../handbook/README.md).
 
+Nghỉ dài mà còn định quay lại thì không dùng trang này: [`lab-hibernate.md`](lab-hibernate.md) gỡ mọi thứ tính tiền nhưng giữ tổ chức,
+account và state, rồi dựng lại trước buổi kế.
+
 ## Điều kiện trước
 
 - [ ] **Không còn env:** buổi stg, prd đã gỡ theo runbook buổi, `sweep.sh <env>` và `sweep.sh mgmt` sạch.
