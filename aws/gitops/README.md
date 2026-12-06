@@ -51,9 +51,9 @@ dòng `ok chart svp-cluster at <sha>`. Mọi `plan` và `destroy` của root nà
 ## Tunnel khi áp
 
 Endpoint công khai của API tắt ở cả hai env. Mọi lệnh của root này trừ `init` (`plan`, `apply`, `destroy`) cần tunnel SSM của root
-`aws/envs/<env>` đang mở (output `api_tunnel_command`, mục "Tunnel tới API" của runbook buổi): `api_server_url` của `<env>.tfvars` là
-đầu local của tunnel, stg `https://127.0.0.1:6444`, prd `https://127.0.0.1:6443`. TLS server name vẫn là host của `cluster_endpoint`
-(state root env), nên cert của API khớp dù đi qua tunnel. Giữ tunnel tới khi destroy root này xong.
+`aws/envs/<env>` đang mở (output `api_tunnel_command`, chạy bằng `aws/scripts/tunnel.sh <env>`, mục "Tunnel tới API" của runbook buổi):
+`api_server_url` của `<env>.tfvars` là đầu local của tunnel, stg `https://127.0.0.1:6444`, prd `https://127.0.0.1:6443`. TLS server name
+vẫn là host của `cluster_endpoint` (state root env), nên cert của API khớp dù đi qua tunnel. Giữ tunnel tới khi destroy root này xong.
 
 ## Tham chiếu
 

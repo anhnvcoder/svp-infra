@@ -49,7 +49,8 @@ Sau smoke: account không có gói CloudFront nào (stg trả theo dùng như pr
 code). Buổi prd chạy đúng các lệnh này với `anhnv-prd`, `prd`.
 
 ```sh
-AWS_PROFILE=anhnv-stg aws --no-cli-pager pricing-plan-manager list-subscriptions --region us-east-1 --query 'subscriptionSummaries[].arn' --output text
+AWS_PROFILE=anhnv-stg aws --no-cli-pager pricing-plan-manager list-subscriptions \
+  --region us-east-1 --query 'subscriptionSummaries[].arn' --output text
 aws/scripts/tf.sh stg env plan
 ```
 
@@ -67,9 +68,13 @@ trình duyệt phát video. Policy cho đúng origin của web (`cors_allowed_or
 
 ```sh
 values=$SVP_SESSION_DIR/cluster-values.json
-key=$(AWS_PROFILE=anhnv-stg aws --no-cli-pager s3api list-objects-v2 --bucket "$(jq -r .mediaBucket "$values")" --prefix media/ --region ap-southeast-1 \
+mb=$(jq -r .mediaBucket "$values")
+key=$(AWS_PROFILE=anhnv-stg aws --no-cli-pager s3api list-objects-v2 --bucket "$mb" \
+  --prefix media/ --region ap-southeast-1 \
   --query "Contents[?ends_with(Key, 'master.m3u8')].Key | [0]" --output text)
-curl -sI -H "Origin: https://$(jq -r .domain "$values")" "https://$(jq -r .mediaDomain "$values")/$key" | grep -i -E '^(HTTP|access-control-allow-origin)'
+curl -sI -H "Origin: https://$(jq -r .domain "$values")" \
+  "https://$(jq -r .mediaDomain "$values")/$key" | grep -i \
+  -E '^(HTTP|access-control-allow-origin)'
 ```
 
 Mong `HTTP/2 200` và `access-control-allow-origin: https://<domain>` (đúng origin gửi trong header `Origin`; `*` là distribution còn
@@ -98,13 +103,16 @@ api="https://api.$d/public/videos/00000000-0000-4000-8000-000000000000"
 media](#phát-video-và-cors-của-media) vừa đọc):
 
 ```sh
+hdr='^(HTTP|strict-transport-security|x-content-type-options|x-frame-options'
+hdr="${hdr}|referrer-policy|content-security-policy)"
 for u in "https://$d/" "$api" "https://$m/$key"; do
   echo "== $u"
-  curl -4 -sI "$u" | grep -i -E '^(HTTP|strict-transport-security|x-content-type-options|x-frame-options|referrer-policy|content-security-policy)'
+  curl -4 -sI "$u" | grep -i -E "$hdr"
 done
 for h in "$d" "api.$d" "$m"; do
   echo "== $h"
-  openssl s_client -connect "${h}:443" -servername "$h" </dev/null 2>/dev/null | openssl x509 -noout -subject -issuer -text |
+  openssl s_client -connect "${h}:443" -servername "$h" </dev/null 2>/dev/null | openssl x509 \
+    -noout -subject -issuer -text |
     grep -E 'subject=|issuer=|DNS:'
   curl -4 -s -o /dev/null --tlsv1.0 --tls-max 1.1 "https://$h/"; echo "TLS 1.1: exit $?"
 done
@@ -119,8 +127,9 @@ có `HTTP/2 200`, `strict-transport-security: max-age=63072000; includeSubDomain
 (b) ALB edge không có tên công khai: scheme `internal`, tên DNS chỉ ra IP private trong CIDR của VPC:
 
 ```sh
-lb=$(AWS_PROFILE=anhnv-stg aws --no-cli-pager elbv2 describe-load-balancers --names svp-stg-edge --region ap-southeast-1 \
-  --query 'LoadBalancers[0].[Scheme,DNSName]' --output text); echo "$lb"
+lb=$(AWS_PROFILE=anhnv-stg aws --no-cli-pager elbv2 describe-load-balancers --names svp-stg-edge \
+  --region ap-southeast-1 --query 'LoadBalancers[0].[Scheme,DNSName]' --output text)
+echo "$lb"
 dig +short "$(cut -f 2 <<<"$lb")" @1.1.1.1
 ```
 
@@ -153,8 +162,9 @@ của phép đo](session-stg.md#hàm-dùng-chung-của-phép-đo): chạy khối
 ```sh
 for f in "= \"$ip\"" 'in ["203.0.113.7", "198.51.100.7"]'; do
   echo "== client.address $f"
-  insights aws/spans "$(( $(date +%s) - 900 ))" "$(date +%s)" \
-    "filter \`attributes.client.address\` $f | stats count(*) as spans, count_distinct(traceId) as traces" || echo "query failed"
+  q="filter \`attributes.client.address\` $f"
+  q="$q | stats count(*) as spans, count_distinct(traceId) as traces"
+  insights aws/spans "$(( $(date +%s) - 900 ))" "$(date +%s)" "$q" || echo "query failed"
 done
 ```
 
@@ -169,9 +179,11 @@ bước (4) của [`org-security-setup.md`](org-security-setup.md#bước-4-awso
 
 ```sh
 L=$SVP_AWS_LOG_ACCOUNT_ID A=$SVP_AWS_STG_ACCOUNT_ID
-AWS_PROFILE=anhnv-log-ro aws --no-cli-pager s3 ls "s3://svp-cloudfront-$L-us-east-1/$A/" --recursive --region us-east-1 |
+AWS_PROFILE=anhnv-log-ro aws --no-cli-pager s3 ls "s3://svp-cloudfront-$L-us-east-1/$A/" \
+  --recursive --region us-east-1 |
   tail -n 3 | sed "s/$A/<account>/g"
-AWS_PROFILE=anhnv-log-ro aws --no-cli-pager s3 ls "s3://aws-waf-logs-svp-$L-us-east-1/AWSLogs/$A/WAFLogs/" --recursive --region us-east-1 |
+AWS_PROFILE=anhnv-log-ro aws --no-cli-pager s3 ls \
+  "s3://aws-waf-logs-svp-$L-us-east-1/AWSLogs/$A/WAFLogs/" --recursive --region us-east-1 |
   tail -n 3 | sed "s/$A/<account>/g"
 ```
 
@@ -185,7 +197,8 @@ trong buổi chưa phải lỗi. Khi đó kiểm delivery của account env tr�
 
 ```sh
 AWS_PROFILE=anhnv-stg aws --no-cli-pager logs describe-deliveries --region us-east-1 \
-  --query 'deliveries[].[deliverySourceName,deliveryDestinationArn]' --output text | sed "s/$L/<log>/g"
+  --query 'deliveries[].[deliverySourceName,deliveryDestinationArn]' --output text | sed \
+    "s/$L/<log>/g"
 ```
 
 Mong mỗi distribution (`svp-stg-web`, `svp-stg-api`, `svp-stg-media`) một dòng tới
@@ -246,14 +259,18 @@ chung của phép đo](session-stg.md#hàm-dùng-chung-của-phép-đo):
 
 ```sh
 d=$(jq -r .domain "$SVP_SESSION_DIR/cluster-values.json")
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-obs get pods -l app.kubernetes.io/name=prometheus-blackbox-exporter -o wide
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-obs get pods \
+  -l app.kubernetes.io/name=prometheus-blackbox-exporter -o wide
 AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-obs get probes.monitoring.coreos.com
-echo "$(( ($(date +%s) - $(awk -F '\t' '$3 == "edge-healthy" { t = $2 } END { print t }' "$SVP_SESSION_DIR/timeline.tsv")) / 60 )) min"
+t0=$(awk -F '\t' '$3 == "edge-healthy" { t = $2 } END { print t }' "$SVP_SESSION_DIR/timeline.tsv")
+echo "$(( ($(date +%s) - t0) / 60 )) min"
 { promql 'probe_success{job="blackbox-http"}'
   promql 'min_over_time(probe_success{job="blackbox-http"}[30m])'
-  promql 'probe_ssl_earliest_cert_expiry{job="blackbox-http"}-time()' | awk '{ $NF = int($NF / 86400) " days"; print }'
+  promql 'probe_ssl_earliest_cert_expiry{job="blackbox-http"}-time()' | awk \
+    '{ $NF = int($NF / 86400) " days"; print }'
   promql 'probe_success{job="blackbox-dns"}'; } | sed "s/$d/<domain>/g"
-amp_get api/v1/alerts | jq -r '.data.alerts[] | select(.labels.alertname | test("^(Uptime|TLSCert|PublicUptime)"))
+amp_get api/v1/alerts | jq -r '.data.alerts[]
+  | select(.labels.alertname | test("^(Uptime|TLSCert|PublicUptime)"))
   | "\(.labels.alertname) \(.labels.severity) \(.state) \(.activeAt)"'
 ```
 
@@ -292,16 +309,20 @@ hay lý do hỏng trước khi có job (`docs/explanation/transcode.md` của re
 
 ```sh
 values=$SVP_SESSION_DIR/cluster-values.json
-media=$(jq -r .mediaBucket "$values"); dom=$(jq -r .domain "$values"); cdn=https://$(jq -r .mediaDomain "$values")
+media=$(jq -r .mediaBucket "$values"); dom=$(jq -r .domain "$values"); \
+  cdn=https://$(jq -r .mediaDomain "$values")
 record_key() {          # job record key of video $1
-  AWS_PROFILE=anhnv-stg aws --no-cli-pager s3api list-objects-v2 --bucket "$media" --prefix "transcode-jobs/$1/" --region ap-southeast-1 \
+  AWS_PROFILE=anhnv-stg aws --no-cli-pager s3api list-objects-v2 --bucket "$media" \
+    --prefix "transcode-jobs/$1/" --region ap-southeast-1 \
     --query 'Contents[0].Key' --output text
 }
 last_key() {            # newest job record: the video just uploaded
-  AWS_PROFILE=anhnv-stg aws --no-cli-pager s3api list-objects-v2 --bucket "$media" --prefix transcode-jobs/ --region ap-southeast-1 \
+  AWS_PROFILE=anhnv-stg aws --no-cli-pager s3api list-objects-v2 --bucket "$media" \
+    --prefix transcode-jobs/ --region ap-southeast-1 \
     --query 'sort_by(Contents, &LastModified)[-1].Key' --output text
 }
-show() { AWS_PROFILE=anhnv-stg aws --no-cli-pager s3 cp "s3://$media/$1" - --region ap-southeast-1; }
+show() { AWS_PROFILE=anhnv-stg aws --no-cli-pager s3 cp "s3://$media/$1" - \
+  --region ap-southeast-1; }
 ```
 
 (a) Smoke đi qua MediaConvert: Deployment `media-worker` chạy lệnh con `mediaconvert`, và job trong bản ghi của mỗi
@@ -313,13 +334,20 @@ job của nó (`record-job`) hay lý do của nó (`reason`), và mỗi job khá
 ```sh
 AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get deploy media-worker \
   -o jsonpath='{.spec.template.spec.containers[?(@.name=="media-worker")].args}{"\n"}'
-AWS_PROFILE=anhnv-stg aws --no-cli-pager mediaconvert list-jobs --queue svp-stg --region ap-southeast-1 --output json > "$SVP_SESSION_DIR/mediaconvert-jobs.json"
-AWS_PROFILE=anhnv-stg aws --no-cli-pager s3 sync "s3://$media/transcode-jobs/" "$SVP_SESSION_DIR/transcode-jobs/" --region ap-southeast-1 --only-show-errors
-find "$SVP_SESSION_DIR/transcode-jobs" -name '*.json' -exec jq -c '{video: (input_filename | split("/")[-2]), job: .job_id, reason}' {} + |
-  jq -rs --slurpfile all "$SVP_SESSION_DIR/mediaconvert-jobs.json" '($all[0].Jobs | map({key: .Id, value: .Status}) | from_entries) as $st
+AWS_PROFILE=anhnv-stg aws --no-cli-pager mediaconvert list-jobs --queue svp-stg \
+  --region ap-southeast-1 --output json > "$SVP_SESSION_DIR/mediaconvert-jobs.json"
+AWS_PROFILE=anhnv-stg aws --no-cli-pager s3 sync "s3://$media/transcode-jobs/" \
+  "$SVP_SESSION_DIR/transcode-jobs/" --region ap-southeast-1 --only-show-errors
+find "$SVP_SESSION_DIR/transcode-jobs" -name '*.json' -exec jq \
+  -c '{video: (input_filename | split("/")[-2]), job: .job_id, reason}' {} + |
+  jq -rs --slurpfile all "$SVP_SESSION_DIR/mediaconvert-jobs.json" \
+    '($all[0].Jobs | map({key: .Id, value: .Status}) | from_entries) as $st
     | map(.job | select(.)) as $own | map(.video) as $videos
-    | (.[] | if .reason then "reason \(.reason)" else "record-job \($st[.job] // "MISSING")" end),
-      ($all[0].Jobs[] | select((.UserMetadata.video_id | IN($videos[])) and (.Id | IN($own[]) | not)) | "orphan-job \(.Status)")' |
+    | (.[] | if .reason then "reason \(.reason)"
+        else "record-job \($st[.job] // "MISSING")" end),
+      ($all[0].Jobs[]
+        | select((.UserMetadata.video_id | IN($videos[])) and (.Id | IN($own[]) | not))
+        | "orphan-job \(.Status)")' |
   sort | uniq -c
 ```
 
@@ -346,9 +374,11 @@ ghi lại trường thời lượng của ba hộp `mvhd`, `tkhd`, `mdhd` (versi
 ```sh
 c=$SVP_SESSION_DIR
 for t in 60 200; do
-  ffmpeg -f lavfi -i testsrc2=size=1080x1920:rate=30 -f lavfi -i sine=frequency=440 -t "$t" -c:v libx264 -pix_fmt yuv420p -c:a aac "$c/clip-${t}s.mp4"
+  ffmpeg -f lavfi -i testsrc2=size=1080x1920:rate=30 -f lavfi -i sine=frequency=440 -t "$t" \
+    -c:v libx264 -pix_fmt yuv420p -c:a aac "$c/clip-${t}s.mp4"
 done
-ffmpeg -f lavfi -i testsrc2=size=1080x1920:rate=30 -f lavfi -i sine=frequency=440 -t 200 -c:v libx264 -pix_fmt yuv420p -c:a aac \
+ffmpeg -f lavfi -i testsrc2=size=1080x1920:rate=30 -f lavfi -i sine=frequency=440 -t 200 \
+  -c:v libx264 -pix_fmt yuv420p -c:a aac \
   -use_editlist 0 "$c/clip-200s-noedit.mp4"
 python3 - "$c/clip-200s-noedit.mp4" "$c/clip-200s-says-60s.mp4" 60 <<'EOF'
 import struct, sys
@@ -386,12 +416,17 @@ Mong dòng đầu ~`60` (header khai 60 s) và dòng sau có `time=00:03:20` (gi
 `make eks-transcode-timing` của repo code, 5 lần clip 60 s, rồi `GetJob` của 5 job (job ID ở bản ghi job) cho phút output theo loại:
 
 ```sh
-AWS_PROFILE=anhnv-stg make -C ../backend eks-transcode-timing CONTEXT=svp-stg DOMAIN="$dom" CLIP="$SVP_SESSION_DIR/clip-60s.mp4" N=5 |
+AWS_PROFILE=anhnv-stg make -C ../backend eks-transcode-timing CONTEXT=svp-stg DOMAIN="$dom" \
+  CLIP="$SVP_SESSION_DIR/clip-60s.mp4" N=5 |
   tee "$SVP_SESSION_DIR/transcode-timing-mediaconvert.txt"
-grep -E '^[0-9a-f-]{36} [0-9]+$' "$SVP_SESSION_DIR/transcode-timing-mediaconvert.txt" | cut -d ' ' -f 1 | while read -r id; do
+q='Job.{id: Id, status: Status, timing: Timing,'
+q="$q outputs: OutputGroupDetails[].OutputDetails[].[DurationInMs,"
+q="$q VideoDetails.WidthInPx, VideoDetails.HeightInPx]}"
+grep -E '^[0-9a-f-]{36} [0-9]+$' "$SVP_SESSION_DIR/transcode-timing-mediaconvert.txt" |
+  cut -d ' ' -f 1 | while read -r id; do
   job=$(show "$(record_key "$id")" | jq -r .job_id)
-  AWS_PROFILE=anhnv-stg aws --no-cli-pager mediaconvert get-job --id "$job" --region ap-southeast-1 --output json \
-    --query 'Job.{id: Id, status: Status, timing: Timing, outputs: OutputGroupDetails[].OutputDetails[].[DurationInMs, VideoDetails.WidthInPx, VideoDetails.HeightInPx]}'
+  AWS_PROFILE=anhnv-stg aws --no-cli-pager mediaconvert get-job --id "$job" \
+    --region ap-southeast-1 --output json --query "$q"
 done | tee "$SVP_SESSION_DIR/transcode-timing-jobs.json"
 ```
 
@@ -403,8 +438,10 @@ buổi](session-stg.md#kết-thúc-buổi).
 (c) Header của output qua CloudFront: master, playlist rendition, một segment và thumbnail của một video vừa đo, đọc qua `media.<domain>`:
 
 ```sh
-id=$(grep -E -m 1 '^[0-9a-f-]{36} [0-9]+$' "$SVP_SESSION_DIR/transcode-timing-mediaconvert.txt" | cut -d ' ' -f 1)
-key=$(AWS_PROFILE=anhnv-stg aws --no-cli-pager s3api list-objects-v2 --bucket "$media" --prefix "media/$id/" --region ap-southeast-1 \
+id=$(grep -E -m 1 '^[0-9a-f-]{36} [0-9]+$' "$SVP_SESSION_DIR/transcode-timing-mediaconvert.txt" |
+  cut -d ' ' -f 1)
+key=$(AWS_PROFILE=anhnv-stg aws --no-cli-pager s3api list-objects-v2 --bucket "$media" \
+  --prefix "media/$id/" --region ap-southeast-1 \
   --query "Contents[?ends_with(Key, 'master.m3u8')].Key | [0]" --output text)
 dir=${key%/master.m3u8}
 var=$(curl -s "$cdn/$key" | grep -v -e '^#' -e '^[[:space:]]*$' | head -n 1 | tr -d '\r')
@@ -422,9 +459,11 @@ khác giá trị: dán output cho AI.
 (d) FF-9: clip 200 s thành `FAILED` với lý do `DURATION_EXCEEDED`, và không job nào của video đó trên queue:
 
 ```sh
-AWS_PROFILE=anhnv-stg make -C ../backend eks-transcode-timing CONTEXT=svp-stg DOMAIN="$dom" CLIP="$SVP_SESSION_DIR/clip-200s.mp4" N=1
+AWS_PROFILE=anhnv-stg make -C ../backend eks-transcode-timing CONTEXT=svp-stg DOMAIN="$dom" \
+  CLIP="$SVP_SESSION_DIR/clip-200s.mp4" N=1
 key=$(last_key); echo "$key"; show "$key"
-AWS_PROFILE=anhnv-stg aws --no-cli-pager mediaconvert list-jobs --queue svp-stg --region ap-southeast-1 --output json \
+AWS_PROFILE=anhnv-stg aws --no-cli-pager mediaconvert list-jobs --queue svp-stg \
+  --region ap-southeast-1 --output json \
   --query "Jobs[?UserMetadata.video_id=='$(cut -d / -f 2 <<<"$key")'].[Id,Status]"
 ```
 
@@ -434,10 +473,12 @@ Mong: `make` dừng ở `FAIL  video v went FAILED instead of READY`; key `trans
 (e) Lớp cắt: file khai 60 s mà dài thật 200 s không ra output quá 3 phút:
 
 ```sh
-AWS_PROFILE=anhnv-stg make -C ../backend eks-transcode-timing CONTEXT=svp-stg DOMAIN="$dom" CLIP="$SVP_SESSION_DIR/clip-200s-says-60s.mp4" N=1
+AWS_PROFILE=anhnv-stg make -C ../backend eks-transcode-timing CONTEXT=svp-stg DOMAIN="$dom" \
+  CLIP="$SVP_SESSION_DIR/clip-200s-says-60s.mp4" N=1
 key=$(last_key); echo "$key"; show "$key"
 job=$(show "$key" | jq -r '.job_id // empty')
-[ -z "$job" ] || AWS_PROFILE=anhnv-stg aws --no-cli-pager mediaconvert get-job --id "$job" --region ap-southeast-1 --output json \
+[ -z "$job" ] || AWS_PROFILE=anhnv-stg aws --no-cli-pager mediaconvert get-job --id "$job" \
+  --region ap-southeast-1 --output json \
   --query 'Job.[Status,ErrorCode,OutputGroupDetails[].OutputDetails[].DurationInMs]'
 ```
 
@@ -454,12 +495,16 @@ Loại: `lõi`.
 
 ```sh
 for q in svp-stg-transcode-events svp-stg-transcode-events-dlq; do
-  url=$(AWS_PROFILE=anhnv-stg aws --no-cli-pager sqs get-queue-url --queue-name "$q" --region ap-southeast-1 --query QueueUrl --output text)
-  echo "$q $(AWS_PROFILE=anhnv-stg aws --no-cli-pager sqs get-queue-attributes --queue-url "$url" --region ap-southeast-1 --output text \
+  url=$(AWS_PROFILE=anhnv-stg aws --no-cli-pager sqs get-queue-url --queue-name "$q" \
+    --region ap-southeast-1 --query QueueUrl --output text)
+  n=$(AWS_PROFILE=anhnv-stg aws --no-cli-pager sqs get-queue-attributes --queue-url "$url" \
+    --region ap-southeast-1 --output text \
     --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible \
-    --query 'Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]')"
+    --query 'Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]')
+  echo "$q $n"
 done
-AWS_PROFILE=anhnv-stg aws --no-cli-pager cloudwatch describe-alarms --alarm-names svp-stg-transcode-events-dlq --region ap-southeast-1 --output text \
+AWS_PROFILE=anhnv-stg aws --no-cli-pager cloudwatch describe-alarms \
+  --alarm-names svp-stg-transcode-events-dlq --region ap-southeast-1 --output text \
   --query 'MetricAlarms[].[AlarmName,StateValue]'
 AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp logs deploy/media-worker --since=3h |
   grep -c -E 'transcode event (ignored|interrupted)|transcode result undecided'

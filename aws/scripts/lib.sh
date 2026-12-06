@@ -194,13 +194,23 @@ kubeconfig() {
   run_ kubectl config set-cluster "$arn" --server="https://127.0.0.1:$tunnel_port" --tls-server-name="$host" >/dev/null
 }
 
-# need_tunnel: for an environment whose API endpoint is private, the SSM tunnel must be open on 127.0.0.1:<tunnel>
-# before any command to the API; it runs in a terminal of its own (output api_tunnel_command of aws/envs/<env>).
-# Nothing to check for a public endpoint.
+# tunnel_alive: the API answers through the SSM tunnel on 127.0.0.1:<tunnel>. The local port keeps listening after the
+# session's channel has closed, so only an HTTP answer counts, whatever its code (401 without a token); 000 (timeout,
+# refused, TLS handshake timeout) is a dead tunnel. -k: the API's certificate names the endpoint, not 127.0.0.1.
+tunnel_alive() {
+  local code
+  code=$(run_ curl -sk --max-time 5 -o /dev/null -w '%{http_code}' "https://127.0.0.1:$tunnel_port/livez") || true
+  printing && return 0
+  [[ $code =~ ^[0-9]{3}$ ]] && [ "$code" != 000 ]
+}
+
+# need_tunnel: for an environment whose API endpoint is private, the API must answer through the SSM tunnel before any
+# command to it; aws/scripts/tunnel.sh <env> keeps the tunnel open in a terminal of its own. Nothing to check for a
+# public endpoint.
 need_tunnel() {
   [ -n "$tunnel_port" ] || return 0
-  run_ nc -z -w 3 127.0.0.1 "$tunnel_port" >/dev/null 2>&1 ||
-    fail "no tunnel on 127.0.0.1:$tunnel_port to the API of $cluster: in a terminal of its own, from the root of this repository, run eval \"\$(AWS_PROFILE=$profile terraform -chdir=aws/envs/$env_name output -raw api_tunnel_command)\" and keep it running; then run this again"
+  tunnel_alive ||
+    fail "no tunnel on 127.0.0.1:$tunnel_port to the API of $cluster (no HTTP answer in 5 s): in a terminal of its own, from the root of this repository, run aws/scripts/tunnel.sh $env_name and keep it running (it opens the tunnel again when it drops); then run this again"
   ok "tunnel to the API of $cluster open on 127.0.0.1:$tunnel_port"
 }
 

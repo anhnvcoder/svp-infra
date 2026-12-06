@@ -111,7 +111,7 @@ IS_MODULE = case "/$$d/" in (*/modules/*) true;; (*) false;; esac
 .PHONY: help check check-terraform check-lint check-test check-scripts hooks pre-commit \
 	fmt-check fmt validate tflint tfdocs tfdocs-check trivy shellcheck zizmor docs-check diagrams diagrams-check session-test test-guard test lock \
 	github-app-test github-check github-app github-app-key github-settings github-secrets infracost-key github-tfvars \
-	github-plan github-apply ci-plan ci-plan-gate ci-plan-test ci-pin-jq infracost infracost-comment infracost-test inventory inventory-check inventory-test
+	github-plan github-apply ci-plan ci-plan-gate ci-plan-test ci-pin-jq infracost infracost-comment infracost-test inventory inventory-check inventory-test runbook-lines-test
 
 help: ## List the targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
@@ -123,7 +123,7 @@ check: check-terraform check-lint check-test check-scripts docs-check diagrams-c
 check-terraform: fmt-check validate tfdocs-check ## terraform fmt -check, init and validate, terraform-docs --output-check
 check-lint: tflint trivy ## tflint and trivy config
 check-test: test-guard test inventory-check ## terraform test of the modules and the self-test of its rules; the inventory against the roots
-check-scripts: shellcheck zizmor session-test github-app-test ci-plan-test infracost-test inventory-test ## Scripts and workflows: lint and self-tests
+check-scripts: shellcheck zizmor session-test github-app-test ci-plan-test infracost-test inventory-test runbook-lines-test ## Scripts and workflows: lint and self-tests
 
 # The pre-commit hook of `make hooks` runs make pre-commit; a hook already there that is not this one is left alone.
 # git rev-parse --git-path resolves the hooks directory of a worktree and core.hooksPath. Every worktree of the clone
@@ -273,6 +273,9 @@ zizmor: ## Security lint of the workflows with the pinned zizmor (online audits 
 # block must write ${VAR}: instead. The awk pass flags $VAR: (and $1:, not ::) inside fenced blocks, as file:line.
 # json blocks are data, no shell reads them: AWS Organizations backup policies spell their own variable $account.
 
+# The session runbooks are pasted into a terminal, so their shell blocks also pass ci/runbook-lines.sh: lines of at
+# most 100 characters (a terminal cuts or re-wraps longer ones) and no $name[ outside single quotes (zsh subscript).
+
 # set -f keeps the globs of DOCS whole: the tools expand them (with **), sh does not and would drop the files at the top.
 DOCS ?=
 docs-check: ## markdownlint-cli2 + lychee --offline on the Markdown (DOCS='<files or globs>' narrows; no network)
@@ -293,6 +296,9 @@ docs-check: ## markdownlint-cli2 + lychee --offline on the Markdown (DOCS='<file
 	  if (fence != "" && !data && $$0 ~ /\$$[A-Za-z_0-9]+:([^:]|$$)/) { \
 	    print FILENAME ":" FNR ": write $${VAR}: instead of $$VAR: (zsh modifier): " $$0; bad = 1 } } \
 	END { exit bad }' "$$@" || rc=1; \
+	runbooks=; n=0; for f in "$$@"; do case "$$f" in (docs/runbooks/session-*.md) runbooks="$$runbooks $$f"; n=$$((n + 1));; esac; done; \
+	echo "runbook line check: $$n session runbooks, lines of at most 100 characters, no \$$name["; \
+	[ $$n -eq 0 ] || bash ci/runbook-lines.sh $$runbooks || rc=1; \
 	[ $$rc = 0 ] || echo "FAIL: docs-check" >&2; \
 	exit $$rc
 
@@ -559,6 +565,10 @@ inventory-check: ## Fails, naming the file, when the inventory page or a diagram
 inventory-test: ## Self-test of ci/inventory.sh with a fake docker (no container, network or credential)
 	@echo "inventory-test"; \
 	bash ci/inventory-test.sh >/dev/null || { echo "FAIL: inventory-test (bash ci/inventory-test.sh prints every check)" >&2; exit 1; }
+
+runbook-lines-test: ## Self-test of ci/runbook-lines.sh on the samples of ci/testdata/runbook-lines (no container or network)
+	@echo "runbook-lines-test"; \
+	bash ci/runbook-lines-test.sh >/dev/null || { echo "FAIL: runbook-lines-test (bash ci/runbook-lines-test.sh prints every check)" >&2; exit 1; }
 
 lock: ## Write the lock file of each root in DIRS (default: every root) with hashes for LOCK_PLATFORMS
 	@dirs=$$($(LIST_DIRS)) || exit 1; \

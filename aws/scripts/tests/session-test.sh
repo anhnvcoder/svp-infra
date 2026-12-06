@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Self-test of the session scripts of this directory, with fake aws, kubectl, terraform, make, nc and dig on PATH (and
+# Self-test of the session scripts of this directory, with fake aws, kubectl, terraform, make, curl and dig on PATH (and
 # git repositories made here as the clones of the code repository and of svp-gitops): no account, cluster or network is
 # reached. Runs on the Mac (bash 3.2) and on Linux; needs git and jq. The fake aws and terraform answer as the account
 # of their profile (anhnv-sso 000000000000, anhnv-stg 111111111111, anhnv-prd 222222222222).
@@ -911,11 +911,16 @@ case ${FAKE_DIG:-same} in
 esac
 EOF
 
-# nc: the check of the tunnel; FAKE_TUNNEL=closed, nothing listens.
-cat >"$bin/nc" <<'EOF'
+# curl: the check of the tunnel, the API's answer without a token (401); FAKE_TUNNEL=closed, nothing listens; hang, the
+# port listens but no answer comes in time (the channel of the session closed).
+cat >"$bin/curl" <<'EOF'
 #!/usr/bin/env bash
-echo "nc $*" >>"$FAKE_LOG"
-[ "${FAKE_TUNNEL:-open}" = open ]
+echo "curl $*" >>"$FAKE_LOG"
+case ${FAKE_TUNNEL:-open} in
+  open) printf 401 ;;
+  closed) printf 000 && exit 7 ;;
+  hang) printf 000 && exit 28 ;;
+esac
 EOF
 
 cat >"$bin/make" <<'EOF'
@@ -1189,7 +1194,7 @@ for e in stg prd; do
   clear_log
   out=$work/print-$e.out
   bash "$here/session.sh" --print "$e" >"$out" 2>&1 || bad "session.sh --print $e exits 0"
-  expect "--print $e calls no aws, kubectl, terraform, make, nc, dig" test ! -s "$log"
+  expect "--print $e calls no aws, kubectl, terraform, make, curl, dig" test ! -s "$log"
   sed -n 's/^### step [0-9]*: aws\/scripts\///p' "$out" >"$work/order.print"
   sed -n 's/^| [0-9]* | `aws\/scripts\/\([^`]*\)`.*/\1/p' "$runbooks/session-$e.md" >"$work/order.runbook"
   expect "--print $e: the steps are the table of session-$e.md, in order" diff "$work/order.runbook" "$work/order.print"
@@ -1253,8 +1258,9 @@ for e in stg prd; do
     sh -c 'grep -qE "^api_tunnel_port +=  *$2$" "$1/aws/envs/$3/$3.tfvars" && grep -qE "^api_server_url += \"https://127\.0\.0\.1:$2\"$" "$1/aws/gitops/$3/$3.tfvars"' \
     _ "$(cd "$src/../.." && pwd)" "$port" "$e"
 done
-expect "--print prd: the tunnel checked before the first kubectl to the API" before "$work/print-prd.out" '^\+ nc -z -w 3 127.0.0.1 6443' 'kubectl --context svp-prd'
-expect "--print prd: the tunnel checked before the plan of root gitops" before "$work/print-prd.out" '^\+ nc -z' 'aws/gitops/prd plan '
+expect "--print prd: the tunnel checked before the first kubectl to the API" before "$work/print-prd.out" \
+  "^\\+ curl -sk --max-time 5 -o /dev/null -w '%\\{http_code\\}' https://127\\.0\\.0\\.1:6443/livez$" 'kubectl --context svp-prd'
+expect "--print prd: the tunnel checked before the plan of root gitops" before "$work/print-prd.out" '^\+ curl ' 'aws/gitops/prd plan '
 expect "--print prd: the kubeconfig points at the tunnel" grep -q "^+ kubectl config set-cluster .* --server=https://127.0.0.1:6443 '--tls-server-name=" "$work/print-prd.out"
 expect "--print prd: teardown plan with both var files, targeting the DB instance, ALB and buckets of the state, applied, before the destroy plan with both" \
   sh -c 'before() { a=$(grep -nE -- "$2" "$1" | head -n 1 | cut -d: -f1); c=$(grep -nE -- "$3" "$1" | head -n 1 | cut -d: -f1); [ -n "$a" ] && [ -n "$c" ] && [ "$a" -lt "$c" ]; }
@@ -1271,7 +1277,7 @@ done
 expect "--print prd: no k6 level, the smoke alone" sh -c '! grep -q "eks-rl-reset" "$1" && grep -q "eks-smoke CONTEXT=svp-prd" "$1"' _ "$work/print-prd.out"
 expect "--print stg: the tunnel on 6444 checked before the first kubectl to the API, the kubeconfig points at it" \
   sh -c 'b() { a=$(grep -nE -- "$2" "$1" | head -n 1 | cut -d: -f1); c=$(grep -nE -- "$3" "$1" | head -n 1 | cut -d: -f1); [ -n "$a" ] && [ -n "$c" ] && [ "$a" -lt "$c" ]; }
-    b "$1" "^\+ nc -z -w 3 127.0.0.1 6444" "kubectl --context svp-stg" && b "$1" "^\+ nc -z" "aws/gitops/stg plan " &&
+    b "$1" "^\+ curl -sk --max-time 5 .* https://127\.0\.0\.1:6444/livez$" "kubectl --context svp-stg" && b "$1" "^\+ curl " "aws/gitops/stg plan " &&
     grep -q "^+ kubectl config set-cluster .* --server=https://127.0.0.1:6444 .--tls-server-name=" "$1" && ! grep -q "127.0.0.1:6443" "$1"' _ "$work/print-stg.out"
 expect "--print stg: no teardown file" \
   sh -c '! grep -E "^\+ " "$1" | grep -q "teardown" && grep -q "aws/envs/stg plan -destroy -input=false -var-file=stg.tfvars -out=stg.destroy.tfplan$" "$1"' _ "$work/print-stg.out"
@@ -1428,8 +1434,15 @@ printf 'SVP_ALERT_TELEGRAM_CHAT_ID=-1001234\n' >"$work/backend/.env"
 expect "tf.sh gitops plan wrote its own plan text" grep -q '^Plan: 1 to add' "$SVP_SESSION_DIR/stg-gitops-plan.txt"
 clear_log
 expect "tf.sh prd gitops plan refuses while the tunnel is closed, before any terraform, and says how to open it" \
-  sh -c '! FAKE_TUNNEL=closed bash "$1/tf.sh" prd gitops plan >"$2" 2>&1 && grep -q "no tunnel on 127.0.0.1:6443" "$2" && grep -q "output -raw api_tunnel_command" "$2" &&
+  sh -c '! FAKE_TUNNEL=closed bash "$1/tf.sh" prd gitops plan >"$2" 2>&1 && grep -q "no tunnel on 127.0.0.1:6443" "$2" && grep -q "run aws/scripts/tunnel.sh prd" "$2" &&
     ! grep -q "^terraform " "$3"' _ "$here" "$work/out" "$log"
+# The port of a session whose channel closed keeps listening: only an HTTP answer of the API, any code, is a tunnel.
+clear_log
+expect "tf.sh prd gitops plan refuses when the port listens but the request hangs, before any terraform" \
+  sh -c '! FAKE_TUNNEL=hang bash "$1/tf.sh" prd gitops plan >"$2" 2>&1 && grep -q "no tunnel on 127.0.0.1:6443" "$2" && ! grep -q "^terraform " "$3"' \
+  _ "$here" "$work/out" "$log"
+expect "the tunnel's check asks the API with -k and --max-time 5, the definition's command" \
+  sh -c '[ "$(grep "^curl " "$1")" = "curl -sk --max-time 5 -o /dev/null -w %{http_code} https://127.0.0.1:6443/livez" ]' _ "$log"
 expect "tf.sh prd gitops init needs no tunnel" sh -c 'FAKE_TUNNEL=closed bash "$1/tf.sh" prd gitops init >/dev/null 2>&1' _ "$here"
 # The Helm provider reads the machine's repositories.yaml: root gitops gets its own under the session, root env none.
 clear_log
@@ -2164,6 +2177,8 @@ tg_arn=arn:aws:elasticloadbalancing:ap-southeast-1:222222222222:targetgroup/svp-
 echo "{\"name\":\"svp-prd\",\"domain\":\"aws.svp.example\",\"edgeTargetGroupArn\":\"$tg_arn\"}" >"$SVP_SESSION_DIR/cluster-values.json"
 clear_log
 expect "bootstrap.sh prd wait runs with the tunnel open" bash "$here/bootstrap.sh" prd wait >"$work/out" 2>&1
+expect "bootstrap.sh prd wait: the API's 401 through the tunnel is an open tunnel" \
+  grep -q "^ok    tunnel to the API of svp-prd open on 127.0.0.1:6443$" "$work/out"
 expect "bootstrap.sh wait: the target health of edgeTargetGroupArn of cluster-values.json, read after svp-root until a target is healthy" \
   sh -c 'b() { a=$(grep -nE -- "$2" "$1" | head -n 1 | cut -d: -f1); c=$(grep -nE -- "$3" "$1" | head -n 1 | cut -d: -f1); [ -n "$a" ] && [ -n "$c" ] && [ "$a" -lt "$c" ]; }
     b "$1" "applications.argoproj.io svp-root" "^aws elbv2 describe-target-health --target-group-arn $2 --output json --region ap-southeast-1$" &&
@@ -2272,7 +2287,7 @@ FAKE_NO_ARGOCD=1 bash "$here/pre-destroy.sh" prd >"$work/pre.out" 2>&1 ||
   bad "pre-destroy.sh prd exits 0 on a cluster without Argo CD ($(tail -n 3 "$work/pre.out"))"
 expect "pre-destroy.sh prd: context through the tunnel, checked before the first kubectl to the API" \
   sh -c 'b() { a=$(grep -nE -- "$2" "$1" | head -n 1 | cut -d: -f1); c=$(grep -nE -- "$3" "$1" | head -n 1 | cut -d: -f1); [ -n "$a" ] && [ -n "$c" ] && [ "$a" -lt "$c" ]; }
-    b "$1" "^kubectl config set-cluster .*6443" "^nc -z" && b "$1" "^nc -z" "^kubectl --context svp-prd"' _ "$log"
+    b "$1" "^kubectl config set-cluster .*6443" "^curl " && b "$1" "^curl " "^kubectl --context svp-prd"' _ "$log"
 expect "pre-destroy.sh without Argo CD says so" grep -q '^note  no Argo CD on svp-prd' "$work/pre.out"
 expect "pre-destroy.sh without Argo CD calls nothing of Argo CD, the Gateway or the TargetGroupBinding" \
   test -z "$(grep -E -- '-n argocd |delete gateway|delete targetgroupbinding' "$log")"
@@ -3168,15 +3183,17 @@ printf '#!/usr/bin/env bash\necho "image-list.sh $*" >>"$ORCH_LOG"\necho "docker
   "$(printf '0%.0s' {1..64})" >"$orch/backend/deploy/ci/image-list.sh"
 chmod +x "$oscripts"/*.sh "$orch/backend/deploy/ci/image-list.sh"
 
-# The commands check reads with, each logging its call to $ORCH_LOG.cmds. nc: the tunnel, open unless ORCH_TUNNEL is
-# closed, or closed-once (closed on the first call alone). ORCH_BAD names one thing that reads wrong: amp, mesh, dlq.
-cat >"$obin/nc" <<'EOF'
+# The commands check reads with, each logging its call to $ORCH_LOG.cmds. curl: the tunnel, the API answers unless
+# ORCH_TUNNEL is closed, or closed-once (closed on the first call alone). ORCH_BAD names one thing that reads wrong:
+# amp, mesh, dlq.
+cat >"$obin/curl" <<'EOF'
 #!/usr/bin/env bash
-echo "nc $*" >>"$ORCH_LOG.cmds"
+echo "curl $*" >>"$ORCH_LOG.cmds"
 case ${ORCH_TUNNEL:-open} in
-  closed) exit 1 ;;
-  closed-once) [ -e "$ORCH_STATE/tunnel-opened" ] || { : >"$ORCH_STATE/tunnel-opened"; exit 1; } ;;
+  closed) printf 000 && exit 28 ;;
+  closed-once) [ -e "$ORCH_STATE/tunnel-opened" ] || { : >"$ORCH_STATE/tunnel-opened"; printf 000; exit 28; } ;;
 esac
+printf 401
 EOF
 cat >"$obin/aws" <<'EOF'
 #!/usr/bin/env bash
@@ -3294,7 +3311,12 @@ expect "up stg: each step from check-account.sh on but the plans marked done in 
   sh -c '! grep -q "^up 1:" "$1/events" && grep -qx "up 17: bootstrap.sh stg wait" "$1/events" && ! grep -q "plan$" "$1/events" &&
     [ "$(grep -c "^up " "$1/events")" = 13 ]' _ "$SVP_SESSION_DIR"
 expect "up stg: the tunnel checked before each step that needs it" \
-  sh -c '[ "$(grep -c "^nc -z -w 3 127.0.0.1 6444$" "$1")" = 3 ]' _ "$ORCH_LOG.cmds"
+  sh -c '[ "$(grep -cxF "curl -sk --max-time 5 -o /dev/null -w %{http_code} https://127.0.0.1:6444/livez" "$1")" = 3 ]' _ "$ORCH_LOG.cmds"
+expect "up stg: right after env apply, before the next step, a line says to open tunnel.sh in terminal 2" \
+  sh -c 'a=$(grep -n "^ok    fake tf.sh stg env apply$" "$1" | cut -d: -f1) && n=$((a + 1)) &&
+    sed -n "${n}p" "$1" | grep -qx "note  open the tunnel now: in terminal 2, from the root of this repository, run aws/scripts/tunnel.sh stg and keep it running" &&
+    sed -n "$((a + 1)),\$p" "$1" | grep -m 1 "^== " | grep -q "^== session.sh up stg, step [0-9]* of 17: media-signing-key.sh stg activate a$" &&
+    [ "$(grep -c "tunnel.sh stg" "$1")" = 1 ]' _ "$out"
 : >"$ORCH_LOG"
 expect "up stg again: every step done, nothing runs" orch_run "" "$out" up stg
 expect "up stg again: says so" sh -c 'grep -q "every step of up stg (17) is done" "$1" && [ ! -s "$2" ]' _ "$out" "$ORCH_LOG"

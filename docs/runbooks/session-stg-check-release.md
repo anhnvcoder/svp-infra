@@ -112,10 +112,13 @@ Commit status `argocd/stg` (Argo CD Notifications, ADR-0032) phải có trên co
 commit đó nằm trên `main` của `svp-gitops`, trước bước 20 (cluster còn):
 
 ```sh
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n argocd get applications.argoproj.io svp-root -o jsonpath='{.status.sync.revision}{"\n"}' |
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n argocd get applications.argoproj.io svp-root \
+  -o jsonpath='{.status.sync.revision}{"\n"}' |
   tee "$SVP_SESSION_DIR/stg-ref.txt"
-gh api "repos/anhnvcoder/svp-gitops/commits/$(cat "$SVP_SESSION_DIR/stg-ref.txt")/statuses" --jq '.[] | select(.context == "argocd/stg") | "\(.state) \(.created_at)"' | head -n 1
-git -C ../gitops fetch origin && git -C ../gitops merge-base --is-ancestor "$(cat "$SVP_SESSION_DIR/stg-ref.txt")" origin/main && echo on-main
+gh api "repos/anhnvcoder/svp-gitops/commits/$(cat "$SVP_SESSION_DIR/stg-ref.txt")/statuses" \
+  --jq '.[] | select(.context == "argocd/stg") | "\(.state) \(.created_at)"' | head -n 1
+git -C ../gitops fetch origin && git -C ../gitops merge-base \
+  --is-ancestor "$(cat "$SVP_SESSION_DIR/stg-ref.txt")" origin/main && echo on-main
 ```
 
 Mong 40 hex, `success` và `on-main`; dán lại ba dòng. Commit trong `stg-ref.txt` là `stg_ref` của buổi prd (mục **Cổng
@@ -152,40 +155,57 @@ Sau mục [Commit status argocd/stg](#commit-status-argocdstg), cluster còn ch�
    ```sh
    svc=feed-service; pr=<số PR>
    gh pr merge "$pr" -R anhnvcoder/svp-backend --squash
-   c=$(gh pr view "$pr" -R anhnvcoder/svp-backend --json mergeCommit --jq .mergeCommit.oid); echo "$c"; date -u +%FT%TZ
+   c=$(gh pr view "$pr" -R anhnvcoder/svp-backend --json mergeCommit --jq .mergeCommit.oid)
+   echo "$c"; date -u +%FT%TZ
    ```
 
 2. Lượt `images.yml` của commit đó (build, ký, `ecr-copy`, `promote`):
 
    ```sh
-   gh run list -R anhnvcoder/svp-backend --workflow images.yml --commit "$c" --json databaseId,status,conclusion --jq '.[]'
+   gh run list -R anhnvcoder/svp-backend --workflow images.yml --commit "$c" \
+     --json databaseId,status,conclusion --jq '.[]'
    gh run watch <databaseId> -R anhnvcoder/svp-backend --exit-status; date -u +%FT%TZ
    ```
 
-   Mong lượt chạy `success`, `gh run watch` exit 0. Lượt đỏ: dán tên job đỏ và dòng lỗi (`gh run view <databaseId> -R
-   anhnvcoder/svp-backend --log-failed | tail -n 30`), dừng mục này.
+   Mong lượt chạy `success`, `gh run watch` exit 0. Lượt có build mất ~14 phút: ~7,5 phút tới hết `ecr-copy`, rồi job `promote`
+   chờ PR `bot/promote-stg` merge (chờ check `gitops-ok` của `svp-gitops`, ~5–7 phút; số đo ở các lượt 47619657651, 47533462505,
+   47512153590 của `svp-backend`). Nên khi `gh run watch` xong thì PR đã merge. Lượt đỏ: dán tên job đỏ và dòng lỗi
+   (`gh run view <databaseId> -R anhnvcoder/svp-backend --log-failed | tail -n 30`), dừng mục này.
 
-3. PR promote ở `svp-gitops` tự merge khi `gitops-ok` xanh:
+3. PR promote ở `svp-gitops` tự merge khi `gitops-ok` xanh. Ai merge đọc ở hai chỗ: log của job `promote`, và PR:
 
    ```sh
-   gh pr list -R anhnvcoder/svp-gitops --head bot/promote-stg --state all --limit 1 --json number,state,mergedAt,mergeCommit \
+   gh pr list -R anhnvcoder/svp-gitops --head bot/promote-stg --state all --limit 1 \
+     --json number,state,mergedAt,mergeCommit \
      --jq '.[] | "\(.number) \(.state) \(.mergedAt) \(.mergeCommit.oid)"'
    ```
 
-   Mong `MERGED`, giờ merge và commit `svp-gitops` mới; đặt `g=<commit đó>`. Còn `OPEN`: đọc check của PR (`gh pr checks <số> -R
+   ```sh
+   gh run view <databaseId> -R anhnvcoder/svp-backend --log | grep -E 'auto-merge of|merged'
+   gh pr view <số> -R anhnvcoder/svp-gitops --json autoMergeRequest,mergedBy,mergedAt
+   ```
+
+   Mong `MERGED`, giờ merge và commit `svp-gitops` mới; đặt `g=<commit đó>`. Log có dòng `auto-merge of <URL> is on: GitHub
+   squash-merges …` rồi `merged by auto-merge`; `promote` đã chờ check (`no required check of <URL> has reported yet: waiting`) là
+   bình thường với PR vừa mở. `autoMergeRequest` khác `null` (PR mở bằng auto-merge kiểu squash; ở timeline của PR loại sự kiện là
+   `AutoSquashEnabledEvent`, không phải `AutoMergeEnabledEvent`) và `mergedBy` là bot promote. Dòng `merged directly` nghĩa là
+   auto-merge không bật được và job merge thẳng: dán log. Còn `OPEN`: đọc check của PR (`gh pr checks <số> -R
    anhnvcoder/svp-gitops`), đọc lại sau vài phút; check đỏ thì dán output.
 
 4. Argo CD sync commit đó, pod chạy đúng digest mới:
 
    ```sh
    git -C ../gitops fetch origin
-   want=$(git -C ../gitops show "${g}:envs/stg/images/${svc}.yaml" | sed -n 's/^ *digest: *"\(sha256:[0-9a-f]*\)"/\1/p'); echo "$want"
+   pat='s/^ *digest: *"\(sha256:[0-9a-f]*\)"/\1/p'
+   want=$(git -C ../gitops show "${g}:envs/stg/images/${svc}.yaml" | sed -n "$pat")
+   echo "$want"
    AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n argocd get applications.argoproj.io svp-root \
      -o jsonpath='{.status.sync.revision}{"\n"}'
    AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n argocd get applications.argoproj.io "$svc" \
      -o custom-columns=SYNC:.status.sync.status,HEALTH:.status.health.status
-   AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get pods -l "app.kubernetes.io/name=$svc" \
-     -o jsonpath='{range .items[*]}{.metadata.name} {.status.containerStatuses[0].imageID}{"\n"}{end}'
+   tpl='{range .items[*]}{.metadata.name} {.status.containerStatuses[0].imageID}{"\n"}{end}'
+   AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get pods \
+     -l "app.kubernetes.io/name=$svc" -o jsonpath="$tpl"
    ```
 
    Mong revision của `svp-root` bằng `g` (Argo CD đọc repo theo chu kỳ, vài phút; chưa bằng thì đọc lại), `Synced` `Healthy`, mỗi pod một
@@ -195,12 +215,14 @@ Sau mục [Commit status argocd/stg](#commit-status-argocdstg), cluster còn ch�
 
    ```sh
    gh api "repos/anhnvcoder/svp-gitops/commits/${g}/statuses" \
-     --jq '.[] | select(.context == "argocd/stg") | "\(.state) \(.created_at)"' | head -n 1
+     --jq '.[] | select(.context == "argocd/stg") | "\(.state) \(.created_at)"'
    echo "$g" >"$SVP_SESSION_DIR/stg-ref.txt"
    aws/scripts/measure.sh stg --smoke
    ```
 
-   Mong `success` (`pending` khi còn Application chưa Healthy: đọc lại), rồi dòng `smoke: all steps passed` như mục [Smoke](#smoke).
+   Mong dòng đầu (mới nhất) `success`: nó tới sau khi root `svp-root` `Synced` `Healthy` và Healthy đã giữ 60 giây (một chu kỳ
+   `timeout.reconciliation` của Argo CD), tức vài phút sau pod mới Ready. `pending` thì đọc lại sau 2 phút. Cả dãy không có `failure`
+   (mỗi commit có một `pending` khi sync chạy, rồi `success`). Rồi dòng `smoke: all steps passed` như mục [Smoke](#smoke).
    `stg-ref.txt` giờ là commit mới: `stg_ref` của buổi prd là commit stg đã chạy gần nhất.
 
 Dán lại mọi output và giờ UTC của các mốc (merge, CI xong, PR promote merge, pod mới Ready, `success`).
@@ -218,9 +240,11 @@ Logs, log group `/svp/stg/otel` (resource `service.name` là tên service). Ch�
 khối của mục [Hàm dùng chung của phép đo](session-stg.md#hàm-dùng-chung-của-phép-đo):
 
 ```sh
-s=$(awk -F '\t' '$3 == "gitops-apply-start" { t = $2 } END { print t }' "$SVP_SESSION_DIR/timeline.tsv")
+s=$(awk -F '\t' '$3 == "gitops-apply-start" { t = $2 } END { print t }' \
+  "$SVP_SESSION_DIR/timeline.tsv")
 q='filter @message like "migration settings" or @message like "migrations up to date"'
-insights /svp/stg/otel "$s" "$(date +%s)" "$q | fields @timestamp, @message | sort @timestamp asc | limit 40" || echo "query failed"
+insights /svp/stg/otel "$s" "$(date +%s)" \
+  "$q | fields @timestamp, @message | sort @timestamp asc | limit 40" || echo "query failed"
 AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n argocd get applications.argoproj.io \
   user-service video-service engagement-service feed-service \
   -o custom-columns=NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status
@@ -260,9 +284,11 @@ Mong `HTTP/2 401`, `cache-control: no-store`, `x-content-type-options: nosniff` 
 không qua CloudFront) để biết header mất ở gateway hay bị policy header của CloudFront ghi đè; dán cả hai output:
 
 ```sh
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp port-forward svc/gateway 18080:8080 >/dev/null & pf=$!
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp port-forward svc/gateway 18080:8080 \
+  >/dev/null & pf=$!
 sleep 3
-curl -sS -D - -o /dev/null -X POST http://127.0.0.1:18080/auth/login -H 'Content-Type: application/json' \
+curl -sS -D - -o /dev/null -X POST http://127.0.0.1:18080/auth/login \
+  -H 'Content-Type: application/json' \
   -d '{"email":"session-nobody@example.test","password":"not-a-real-password-1"}' |
   grep -i -E '^(HTTP/|cache-control|x-content-type-options|content-security-policy)'
 kill "$pf"
@@ -282,8 +308,10 @@ Mong body problem có `"code":"PASSWORD_BLOCKLISTED"`, rồi `400`.
 ```sh
 e="session-ttl-$(openssl rand -hex 4)@example.test"; p=$(openssl rand -hex 16)
 body=$(jq -nc --arg e "$e" --arg p "$p" '{email: $e, password: $p}')
-curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$api/auth/register" -H 'Content-Type: application/json' -d @- <<<"$body"
-date -u +%FT%TZ; curl -sS -X POST "$api/auth/login" -H 'Content-Type: application/json' -d @- <<<"$body" | jq -r .expires_at
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST "$api/auth/register" \
+  -H 'Content-Type: application/json' -d @- <<<"$body"
+date -u +%FT%TZ; curl -sS -X POST "$api/auth/login" -H 'Content-Type: application/json' -d @- \
+  <<<"$body" | jq -r .expires_at
 ```
 
 Mong `201`, rồi `expires_at` cách giờ in ra khoảng 15 phút (TTL access token của ADR-0069). Dán ba dòng.
@@ -304,9 +332,11 @@ sau bước 1:
 
 ```sh
 git -C ../gitops fetch origin
-dig=$(git -C ../gitops show origin/main:envs/stg/images/dlq-replay.yaml | sed -n 's/^ *digest: *"\(sha256:[0-9a-f]*\)"/\1/p')
+pat='s/^ *digest: *"\(sha256:[0-9a-f]*\)"/\1/p'
+dig=$(git -C ../gitops show origin/main:envs/stg/images/dlq-replay.yaml | sed -n "$pat")
 echo "$dig"
-AWS_PROFILE=anhnv-stg aws --no-cli-pager ecr describe-images --repository-name svp-backend/dlq-replay --image-ids "imageDigest=$dig" \
+AWS_PROFILE=anhnv-stg aws --no-cli-pager ecr describe-images \
+  --repository-name svp-backend/dlq-replay --image-ids "imageDigest=$dig" \
   --region ap-southeast-1 --query 'imageDetails[0].[imageDigest,imagePushedAt]' --output text
 ```
 
@@ -316,7 +346,8 @@ Lượt chạy theo commit của tag ghim (`git -C ../gitops show origin/main:en
 
 ```sh
 sha=$(git -C ../backend rev-parse '<tag>^{commit}')
-gh run list -R anhnvcoder/svp-backend --workflow images.yml --commit "$sha" --json databaseId,conclusion --jq '.[]'
+gh run list -R anhnvcoder/svp-backend --workflow images.yml --commit "$sha" \
+  --json databaseId,conclusion --jq '.[]'
 gh run rerun <databaseId> --failed -R anhnvcoder/svp-backend
 ```
 

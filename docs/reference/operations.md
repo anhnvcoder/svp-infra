@@ -208,9 +208,38 @@ account không đổi.
 
 `preflight.sh plugin` kiểm `session-manager-plugin` trên máy, plugin mang tunnel SSM tới API của cluster (mục
 [Tunnel tới API](../runbooks/session-stg-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11) của runbook). Bản tối thiểu là
-`1.2.896`: bản `1.2.536` làm tunnel rớt nhiều lần trong một buổi, bản này thì giữ ổn. Thiếu plugin hay bản thấp hơn thì lệnh `FAIL`,
+`1.2.896`: bản `1.2.536` làm tunnel rớt nhiều lần trong một buổi, bản này thì không (phiên vẫn đóng theo idle timeout của Session
+Manager, việc của [`tunnel.sh`](#tunnelsh)). Thiếu plugin hay bản thấp hơn thì lệnh `FAIL`,
 nêu bản đang có, bản tối thiểu và trang cài gói chính thức của AWS. Số bản so từng số (`1.2.10` lớn hơn `1.2.9`), không so chuỗi.
 Lệnh không gọi `aws`.
+
+### `tunnel.sh`
+
+`tunnel.sh <env>` giữ tunnel SSM tới endpoint private của API mở suốt buổi, ở terminal riêng; `session.sh up` in dòng nhắc mở nó ngay sau
+bước `tf.sh <env> env apply`, không tự mở. Script kiểm account, đọc output `api_tunnel_command` của `aws/envs/<env>` như runbook, chạy
+phiên đó, rồi mỗi `SVP_TUNNEL_POLL` giây (mặc định 30) hỏi API.
+
+- **Phép tunnel sống** (`tunnel_alive` của `lib.sh`, dùng chung với `need_tunnel`):
+  `curl -sk --max-time 5 -o /dev/null -w '%{http_code}' https://127.0.0.1:<cổng>/livez`. Mọi mã HTTP (kể cả `401`, `403` khi không có
+  token) là sống; `000` (timeout, refused, reset, TLS handshake timeout) là chết. Kiểm cổng TCP thôi không đủ: khi Session Manager đóng
+  kênh của phiên (idle timeout, [Tunnel SSM rớt](../handbook/16-stg-session.md#tunnel-ssm-rớt)), plugin vẫn giữ cổng local, nên `nc -z`
+  vẫn xanh trong khi mọi request treo. `-k` vì chứng chỉ của API do CA riêng của cluster ký và mang tên endpoint, không phải `127.0.0.1`;
+  phép này chỉ hỏi có câu trả lời hay không, không gửi token.
+- **Mở lại:** phép chết, hay phiên tự thoát, thì script dừng phiên của chính nó, in một dòng có giờ UTC rồi mở phiên mới. Phiên chạy
+  trong process group riêng (`set -m` lúc khởi chạy), nên script dừng được cả AWS CLI lẫn Session Manager plugin, tiến trình con mà CLI
+  chạy bằng `subprocess.check_call` (`awscli/customizations/sessionmanager.py` của AWS CLI 2.40.3): `TERM` cho group, `KILL` sau
+  `SVP_TUNNEL_STOP_LIMIT` giây (mặc định 10), không đụng tiến trình nào khác; không `pkill`, `killall`.
+  Ctrl-C ở terminal tới script, trap của nó dừng group của phiên rồi thoát.
+- **Từ chối:** cổng của env đã có tiến trình khác nghe trước khi mở phiên (một tunnel mở tay, một `tunnel.sh` khác): script báo, gợi
+  `lsof -nP -iTCP:<cổng> -sTCP:LISTEN`, thoát, không dừng tiến trình đó. Output không phải phiên của profile env trên đúng cổng của
+  `env_table` (stg `6444`, prd `6443`): từ chối, để phép kiểm và phiên không lệch cổng.
+- **Vì sao không nâng idle timeout:** tài liệu AWS không xác nhận Session document kiểu `Port` nhận `inputs.idleSessionTimeout`
+  ([schema](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-schema.html); [document đặt preferences phải là
+  `Standard_Stream`](https://docs.aws.amazon.com/systems-manager/latest/userguide/getting-started-create-preferences-cli.html)).
+  Preferences của account (`SSM-SessionManagerRunShell`) áp mọi phiên của account và tối đa 60 phút, vẫn ngắn hơn một buổi; mở lại tự
+  động giữ được buổi dài bao nhiêu cũng được.
+
+Test: `tunnel-test.sh` (`aws`, `terraform`, `curl`, `nc` giả, Ctrl-C qua `pty` của `python3`).
 
 ## Đọc plan an toàn
 

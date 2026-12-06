@@ -1,0 +1,14 @@
+# Heredocs
+
+```sh
+cat <<'X'
+it's text with $a[1]
+X
+echo $b[1]
+cat <<-"Y"
+	a lone " quote
+	Y
+echo $c[1]
+cat <<< word
+echo $d[1]
+```

@@ -65,7 +65,8 @@ Phép kiểm prd mà tài liệu khác đặt ở buổi prd sau đó (so dữ l
 khi năm bước của mục [Kết thúc buổi](#kết-thúc-buổi) (gỡ, quét, trả cờ) đều xong. Lệnh in sẵn toàn bộ chuỗi script của buổi, không chạy gì:
 
 ```sh
-aws/scripts/session.sh --print prd                 # mọi lệnh script của buổi, theo thứ tự, không chạy gì
+# mọi lệnh script của buổi, theo thứ tự, không chạy gì
+aws/scripts/session.sh --print prd
 ```
 
 Đường chính là ba lệnh `aws/scripts/session.sh up prd`, `check prd`, `down prd`, như mục đầu của [trang chủ buổi stg](session-stg.md):
@@ -157,7 +158,8 @@ Account dùng chung giữ giá trị của file suốt buổi. Buổi kết thú
   [Cổng promote prd](#cổng-promote-prd-trước-mọi-lệnh-tốn-tiền) dưới. Kiểm:
 
     ```sh
-    gh api "repos/anhnvcoder/svp-gitops/commits/<stg_ref>/statuses" --jq '.[] | select(.context == "argocd/stg") | "\(.state) \(.created_at)"' | head -n 1
+    gh api "repos/anhnvcoder/svp-gitops/commits/<stg_ref>/statuses" \
+      --jq '.[] | select(.context == "argocd/stg") | "\(.state) \(.created_at)"' | head -n 1
     ```
 
 - [ ] **Xác minh CloudFront và quota.** AWS đã xác minh account prd cho CloudFront (case Support mở từ account prd, như điều kiện 1 của
@@ -278,6 +280,13 @@ giữa các bước, nằm ở các trang pha (bảng dưới).
 | 30 | `aws/scripts/sweep.sh prd` | 5 phút | toàn bộ output | `lõi` |
 | 31 | `aws/scripts/sweep.sh mgmt` | 5 phút | toàn bộ output | `lõi` |
 
+Checklist của bước 9–15:
+
+- [ ] **Thấy dòng `note  open the tunnel now: …`** (in ngay sau bước 9 `tf.sh prd env apply` xong, mốc `env-apply-end`): mở
+  `aws/scripts/tunnel.sh prd` ở terminal 2 ngay, không đợi bước 15. Bước 13 trở đi cần API; tunnel mở muộn thì bước đó báo
+  `FAIL no tunnel …` và buổi chờ. Cách mở và giữ: [Tunnel tới
+  API](session-prd-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11).
+
 ### Các trang của buổi
 
 | Pha | Trang | Bước | Loại | Có gì |
@@ -305,7 +314,8 @@ gitops dừng khi khoá vắng, `require_pinned_revision = true`). Làm cổng n
 1. Dispatch job `promote-prd` của repo code với `stg_ref` là commit có bằng chứng stg (điều kiện **Bằng chứng stg**):
 
    ```sh
-   gh workflow run images.yml -R anhnvcoder/svp-backend --ref main -f promote_prd=true -f stg_ref=<stg_ref 40 hex>
+   gh workflow run images.yml -R anhnvcoder/svp-backend --ref main \
+     -f promote_prd=true -f stg_ref=<stg_ref 40 hex>
    gh run list -R anhnvcoder/svp-backend --workflow images.yml --limit 1
    ```
 
@@ -404,19 +414,23 @@ Theo thứ tự, mỗi bước xong mới sang bước sau:
      `PendingDeletion`.
 
      ```sh
-     cd aws/envs/prd          # từ infra/, thư mục của terminal buổi
+     # từ infra/, thư mục của terminal buổi
+     cd aws/envs/prd
      AWS_PROFILE=anhnv-prd \
      TF_VAR_account_id="$SVP_AWS_PRD_ACCOUNT_ID" \
      TF_VAR_log_archive_account_id="$SVP_AWS_LOG_ACCOUNT_ID" \
      TF_VAR_backup_account_id="$SVP_AWS_BACKUP_ACCOUNT_ID" \
-       terraform plan -input=false -var-file=prd.tfvars -var-file=teardown.tfvars -out=prd-teardown.tfplan
-     AWS_PROFILE=anhnv-prd terraform show -no-color prd-teardown.tfplan > "$SVP_SESSION_DIR/prd-teardown-plan.txt"
+       terraform plan -input=false -var-file=prd.tfvars \
+       -var-file=teardown.tfvars -out=prd-teardown.tfplan
+     AWS_PROFILE=anhnv-prd terraform show -no-color prd-teardown.tfplan \
+       > "$SVP_SESSION_DIR/prd-teardown-plan.txt"
      ```
 
      Đọc `prd-teardown-plan.txt`: chỉ `to change` như plan của bước 23. Đúng thì apply (bước 24):
 
      ```sh
-     AWS_PROFILE=anhnv-prd terraform apply -input=false prd-teardown.tfplan && rm prd-teardown.tfplan
+     AWS_PROFILE=anhnv-prd terraform apply -input=false prd-teardown.tfplan \
+       && rm prd-teardown.tfplan
      ```
 
      Chỉ khi apply báo `Apply complete!` mới dọn backup (bước 25); apply lỗi thì dừng, không chạy `cleanup`:
@@ -432,8 +446,10 @@ Theo thứ tự, mỗi bước xong mới sang bước sau:
      TF_VAR_account_id="$SVP_AWS_PRD_ACCOUNT_ID" \
      TF_VAR_log_archive_account_id="$SVP_AWS_LOG_ACCOUNT_ID" \
      TF_VAR_backup_account_id="$SVP_AWS_BACKUP_ACCOUNT_ID" \
-       terraform plan -destroy -input=false -var-file=prd.tfvars -var-file=teardown.tfvars -out=prd-destroy.tfplan
-     AWS_PROFILE=anhnv-prd terraform show -no-color prd-destroy.tfplan > "$SVP_SESSION_DIR/prd-destroy-plan.txt"
+       terraform plan -destroy -input=false -var-file=prd.tfvars \
+       -var-file=teardown.tfvars -out=prd-destroy.tfplan
+     AWS_PROFILE=anhnv-prd terraform show -no-color prd-destroy.tfplan \
+       > "$SVP_SESSION_DIR/prd-destroy-plan.txt"
      ```
 
      Đọc `prd-destroy-plan.txt`: `0 to add, 0 to change`, chỉ tài nguyên của `aws/envs/prd`. Đúng thì apply:
@@ -459,12 +475,16 @@ Theo thứ tự, mỗi bước xong mới sang bước sau:
    của trang diễn tập, mong cùng ba dòng như lúc đọc sau bước 17), final snapshot, backup tự động:
 
    ```sh
-   AWS_PROFILE=anhnv-prd aws --no-cli-pager backup list-recovery-points-by-backup-vault --backup-vault-name svp-prd --region ap-southeast-1 \
+   AWS_PROFILE=anhnv-prd aws --no-cli-pager backup list-recovery-points-by-backup-vault \
+     --backup-vault-name svp-prd --region ap-southeast-1 \
      --query 'length(RecoveryPoints)' --output text
-   AWS_PROFILE=anhnv-prd aws --no-cli-pager rds describe-db-snapshots --db-instance-identifier svp-prd --snapshot-type manual --region ap-southeast-1 \
+   AWS_PROFILE=anhnv-prd aws --no-cli-pager rds describe-db-snapshots \
+     --db-instance-identifier svp-prd --snapshot-type manual --region ap-southeast-1 \
      --query 'DBSnapshots[].[DBSnapshotIdentifier,SnapshotCreateTime,Status]' --output text
-   AWS_PROFILE=anhnv-prd aws --no-cli-pager rds describe-db-instance-automated-backups --db-instance-identifier svp-prd --region ap-southeast-1 \
-     --query 'DBInstanceAutomatedBackups[].[DBInstanceAutomatedBackupsArn,Status]' --output text
+   AWS_PROFILE=anhnv-prd aws --no-cli-pager rds describe-db-instance-automated-backups \
+     --db-instance-identifier svp-prd --region ap-southeast-1 \
+     --query 'DBInstanceAutomatedBackups[].[DBInstanceAutomatedBackupsArn,Status]' \
+     --output text
    ```
 
    - **Mong đợi:** `0` (bước 25 đã xoá recovery point của vault); một dòng `svp-prd-final-<8 hex> <thời điểm> available` (dán tên và
@@ -474,10 +494,12 @@ Theo thứ tự, mỗi bước xong mới sang bước sau:
    Rồi xoá final snapshot (tên của dòng trên) và từng backup tự động (ARN của dòng trên):
 
    ```sh
-   AWS_PROFILE=anhnv-prd aws --no-cli-pager rds delete-db-snapshot --db-snapshot-identifier svp-prd-final-<8 hex> --region ap-southeast-1 \
+   AWS_PROFILE=anhnv-prd aws --no-cli-pager rds delete-db-snapshot \
+     --db-snapshot-identifier svp-prd-final-<8 hex> --region ap-southeast-1 \
      --query 'DBSnapshot.Status' --output text
-   AWS_PROFILE=anhnv-prd aws --no-cli-pager rds delete-db-instance-automated-backup --db-instance-automated-backups-arn <ARN> \
-     --region ap-southeast-1 --query 'DBInstanceAutomatedBackup.Status' --output text
+   AWS_PROFILE=anhnv-prd aws --no-cli-pager rds delete-db-instance-automated-backup \
+     --db-instance-automated-backups-arn <ARN> --region ap-southeast-1 \
+     --query 'DBInstanceAutomatedBackup.Status' --output text
    ```
 
    - **Kiểm:** lượt `sweep.sh prd` của bước 3 không còn dòng ở mục `RDS snapshots`, `RDS automated backups`.
@@ -508,7 +530,9 @@ Theo thứ tự, mỗi bước xong mới sang bước sau:
    - **Bẫy:** còn gì khác thì chạy lệnh `delete:` nó in, rồi chạy lại. Gói của account rỗng (mong `[]`), cùng lượt sweep sạch này:
 
      ```sh
-     AWS_PROFILE=anhnv-prd aws --no-cli-pager pricing-plan-manager list-subscriptions --region us-east-1 --query 'subscriptionSummaries[].[arn,planTier,status]' --output json
+     AWS_PROFILE=anhnv-prd aws --no-cli-pager pricing-plan-manager list-subscriptions \
+       --region us-east-1 --query 'subscriptionSummaries[].[arn,planTier,status]' \
+       --output json
      ```
 
 4. **`aws/scripts/sweep.sh mgmt`** (profile `anhnv-sso`): chỉ `Stack=bootstrap|org|security-baseline|security` (bucket state, trail,
@@ -563,7 +587,8 @@ prd](#cổng-promote-prd-trước-mọi-lệnh-tốn-tiền)).
 - **Bước dựng đỏ** (1–15): trang dựng, mục của bước đó ([`session-prd-deploy.md`](session-prd-deploy.md)); apply bước 9 đỏ thì vẫn gỡ theo
   bẫy ở bước 1 của [Gỡ, quét sót, trả cờ](#gỡ-quét-sót-trả-cờ).
 - **Lỗi gặp giữa buổi mà một lần sửa tay gỡ được** (association SCRAM gắn dở, tunnel rớt, Application đứng lâu, `409` của ACK ở AMP,
-  `403` của query AMP, zsh): bảng của mục [Khi một bước đỏ của buổi stg](session-stg.md#khi-một-bước-đỏ), với `prd`, `anhnv-prd`.
+  `403` của query AMP, zsh; tunnel rớt thì `tunnel.sh prd` ở terminal 2 tự mở lại phiên): bảng của mục
+  [Khi một bước đỏ của buổi stg](session-stg.md#khi-một-bước-đỏ), với `prd`, `anhnv-prd`.
 - **Gõ `yes` mà `session.sh` vẫn dừng** (`note  read '…', not yes` rồi `stopped before …`): bộ gõ tiếng Việt hay ký tự ẩn
   chèn byte mà terminal vẫn vẽ thành `yes`, hay một dòng dán lọt trả lời thay bạn; dòng `note` in các byte đó dạng `\xNN`.
   Chưa apply gì: chuyển bàn phím sang ABC, chạy lại đúng lệnh `session.sh … prd` đó, gõ `yes` (chi tiết ở nhãn **Bẫy** của

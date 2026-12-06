@@ -21,7 +21,7 @@ Chạy từ gốc repo, không cần credential AWS, cần Docker và mạng (re
 | `make shellcheck [SH='<file …>']` | shellcheck trên mọi `*.sh` (bản image, `--network none`; máy không cài shellcheck); `SH` chỉ kiểm các file đó, cho lúc sửa một script |
 | `make session-test` | tự kiểm script của `aws/scripts` (test ở `aws/scripts/tests/`) với lệnh giả trên PATH, không account, cluster hay mạng: `session-test.sh` (mọi bước của buổi, khớp bảng bước của runbook buổi với `session.sh --print`), rồi mỗi `*-test.sh` còn lại; mỗi file lỗi một dòng `FAIL: <file>` |
 | `make zizmor` | lint bảo mật workflow bằng zizmor (`--persona=regular`), mọi finding làm đỏ; có `GH_TOKEN` thì chạy thêm audit online (impostor commit, action có lỗ hổng), không thì offline; `ZIZMOR_FORMAT=github` in annotation |
-| `make docs-check [DOCS='<file hay glob>']` | markdownlint-cli2 theo `.markdownlint.yaml`, rồi lychee `--offline --include-fragments` (link tương đối và anchor heading; link ra ngoài không kiểm), container `--network none`; mặc định mọi `.md` git theo dõi và file mới chưa theo dõi, trừ `.claude/` (cấu hình agent, không phải tài liệu của repo); rồi bước kiểm biến zsh (mục [Biến zsh trong khối code](#biến-zsh-trong-khối-code)) |
+| `make docs-check [DOCS='<file hay glob>']` | markdownlint-cli2 theo `.markdownlint.yaml`, rồi lychee `--offline --include-fragments` (link tương đối và anchor heading; link ra ngoài không kiểm), container `--network none`; mặc định mọi `.md` git theo dõi và file mới chưa theo dõi, trừ `.claude/` (cấu hình agent, không phải tài liệu của repo); rồi bước kiểm biến zsh (mục [Biến zsh trong khối code](#biến-zsh-trong-khối-code)) và bước kiểm dòng lệnh của runbook buổi (mục [Dòng lệnh trong runbook buổi](#dòng-lệnh-trong-runbook-buổi)) |
 | `make diagrams [NAMES='<tên …>'] [PNG=1] [OUT=<thư mục>]` | D2 sinh `docs/diagrams/<tên>.svg` (theme sáng) và `<tên>-dark.svg` (theme tối) từ `<tên>.d2`, container ghim digest `--network none`; cờ và luật ở [`docs/diagrams/README.md`](../diagrams/README.md) |
 | `make diagrams-check [NAMES='<tên …>']` | sinh vào thư mục tạm và so với SVG đã commit; đỏ khi SVG lệch, thiếu, hay (khi không `NAMES`) SVG không còn `.d2` cùng tên |
 | `make lock [DIRS=<root>]` | `init -backend=false` rồi `terraform providers lock` cho ba nền tảng; module bị bỏ qua |
@@ -31,6 +31,7 @@ Chạy từ gốc repo, không cần credential AWS, cần Docker và mạng (re
 | `make inventory` | sinh lại [`inventory.md`](inventory.md) (tài nguyên mỗi root tạo trên account trống) và sơ đồ của nó ở `docs/diagrams/inventory/` từ plan của `terraform test` trên provider giả, mọi root, mỗi env; chạy sau khi đổi root, module, cờ hay `<env>.tfvars` (mục [Inventory](#inventory)) |
 | `make inventory-check` | sinh vào thư mục tạm và so với bản commit; đỏ khi trang, `.d2` hay SVG lệch hay thiếu, hay file trong `docs/diagrams/inventory/` không còn được sinh, nêu file |
 | `make inventory-test` | tự kiểm `ci/inventory.sh` với `docker` giả trên PATH và một cây giả có file cá nhân mang giá trị canary: lượt `terraform test` có `--network none`, không biến `AWS_*` hay file credential nào tới container, chỉ mount bản chép (chỉ đọc), thư mục dữ liệu và cache provider (chỉ đọc), bản chép không có canary, `*.auto.tfvars`, `backend*.hcl`, `.envrc`, state, override hay symlink; trang đếm đúng phần, loại, import; `check` nêu file lệch và file thừa; file cá nhân đã `git add -f` vẫn không vào bản chép (mỗi mẫu của bộ lọc một ca); root thiếu `notes` hay thiếu trong `ROOTS` thì dừng |
+| `make runbook-lines-test` | tự kiểm `ci/runbook-lines.sh` trên các file mẫu của `ci/testdata/runbook-lines/` (đuôi `.txt` để markdownlint, lychee không đọc chúng): dòng đúng giới hạn đạt, vượt một ký tự đỏ, chữ có dấu đếm theo ký tự, khối `json`, `text`, văn xuôi bị bỏ qua, fence `~~~` và fence lồng, `$name[` ngoài nháy đơn đỏ còn trong nháy đơn đạt, trạng thái fence về 0 ở mỗi file; chỉ cần bash và awk |
 | `make github-app-test` | unit test của `github/scripts/github-app.py` và phép kiểm manifest của nó (không mạng, `gh` hay account) |
 | `make ci-plan-test` | tự kiểm `ci/terraform-plan.sh` với `docker`, `curl`, `gh` giả trên PATH và một bản chép của repo ở thư mục tạm: từ chối chạy ngoài Actions, cổng (biến bật plan, fork, gốc không plan, PR Renovate), buổi mở hay không, thứ tự lệnh Terraform, token mới mỗi lệnh, secret account cần và không cần, khoá media lấy từ state, giá trị che vắng khỏi log và tóm tắt, stdout của `plan` không vào log, lỗi `init`, `plan` làm đỏ với stderr đã che, tóm tắt đúng số và address của `ci/testdata/plan.json`; bước đăng comment của `plan.yml` chạy đúng như trong file với `gh` giả (đăng mới, sửa comment dính, cắt khi quá dài) |
 | `make ci-plan ENV=<stg\|prd>` | plan của job `plan` trong `plan.yml`; từ chối chạy khi thiếu `GITHUB_ACTIONS=true` và `ACTIONS_ID_TOKEN_REQUEST_URL`, nên không bao giờ chạy trên máy dev |
@@ -51,6 +52,21 @@ mà không báo lỗi, nên lệnh chép từ runbook chạy sai. Mẫu bị b�
 khớp); lỗi in `<file>:<dòng>` và làm lệnh thoát khác 0. Khối `json` được bỏ qua: đó là dữ liệu, không shell nào đọc. `DOCS` thu hẹp cả
 bước này.
 
+## Dòng lệnh trong runbook buổi
+
+Runbook buổi (`docs/runbooks/session-*.md`) được dán từng khối vào terminal, nên bước cuối của `make docs-check` chạy
+`ci/runbook-lines.sh` trên các file đó (kể cả khi `DOCS` thu hẹp: chỉ file khớp mẫu trong danh sách mới được kiểm). Hai luật, mỗi lỗi in
+`<file>:<dòng>` và làm lệnh thoát khác 0:
+
+- **Dòng của khối `sh`, `bash`, `zsh`, `shell` dài tối đa 100 ký tự**, đếm theo ký tự Unicode (không byte): terminal cắt hay xuống dòng
+  lệnh dài khi dán, nên PromQL bị chèn khoảng trắng, `custom-columns` bị cụt. Lệnh dài tách bằng `\` hay gán biến; `LIMIT=<số>` đổi giới
+  hạn khi chạy tay. Script ép locale `C` rồi bỏ byte tiếp nối của UTF-8 khỏi số đếm, nên awk của macOS, mawk và gawk ra cùng số.
+- **Không `$tên[` ngoài nháy đơn**: zsh đọc nó là subscript (`bad math expression`); viết `${tên}[`. jq và PromQL trong nháy đơn dùng
+  `$tên[` được, nên script theo dõi nháy đơn qua các dòng của khối, bỏ qua `\x` và phần comment sau `#` đầu từ; nháy kép vẫn bị bắt.
+
+Fence `~~~` và fence lồng theo cùng quy tắc với bước kiểm biến zsh; khối ngoài bốn ngôn ngữ trên (`json`, `text`, khối không ghi ngôn ngữ)
+bị bỏ qua. Runbook không phải buổi (`eks-upgrade.md`…) ngoài phạm vi.
+
 ## Image và chỗ chạy
 
 Chưa có thư mục `*.tf` nào thì sáu phép Terraform in một dòng và qua. Mọi công cụ chạy bằng image ghim digest ở đầu `Makefile`, mỗi image
@@ -66,9 +82,9 @@ của máy, không đổi.
 Các target tự kiểm chạy trên máy chủ, không container: `session-test` chỉ cần bash, git và jq (jq của máy; trên CI là
 bản của `JQ_IMAGE`), `test-guard` chạy với `docker` giả, `github-app-test` dùng python3, `ci-plan-test` chạy với
 `docker` (vai terraform), `openssl` (khoá RSA dùng một lần của plan dựng), `curl`, `gh` giả còn jq của script chạy thật
-trong `JQ_IMAGE`, `infracost-test` chạy với `docker` giả, `inventory-test` chạy với `docker` giả. Image chạy qua
-`env -u DOCKER_DEFAULT_PLATFORM docker run` (shell của máy đặt `linux/amd64` cho dự án khác), container chạy dưới uid
-của người gọi.
+trong `JQ_IMAGE`, `infracost-test` chạy với `docker` giả, `inventory-test` chạy với `docker` giả, `runbook-lines-test` chỉ cần
+bash và awk. Image chạy qua `env -u DOCKER_DEFAULT_PLATFORM docker run` (shell của máy đặt `linux/amd64` cho dự án khác),
+container chạy dưới uid của người gọi.
 
 Không target nào gọi `apply`, `destroy`, `import`, `output` hay `aws`. Chỉ `ci-plan`, target của job CI, đọc account: `state pull` và
 `plan` chỉ đọc; ngoài nó không target nào gọi `state`, và `plan` duy nhất là các `run` của `make test` và của `make inventory`,

@@ -59,19 +59,19 @@ chặng nào kiểm quyền?
 
 Điều kiện: root `aws/envs/stg` đã apply, máy có AWS CLI và Session Manager plugin, phiên SSO của profile `anhnv-stg` còn hạn. Cổng local
 là `api_tunnel_port` của `<env>.tfvars`, cùng số với cột `tunnel` của bảng env trong `aws/scripts/lib.sh`; ví dụ dưới là stg, chạy từ
-gốc repo (`-chdir` đưa `terraform output` vào đúng root, như `need_tunnel` của `lib.sh`).
+gốc repo (`-chdir` đưa `terraform output` vào đúng root, như `tunnel.sh` của `aws/scripts/`).
 
 ```sh
-# terminal 1: tunnel 127.0.0.1:6444 → endpoint private:443, chạy tới khi Ctrl-C
-eval "$(AWS_PROFILE=anhnv-stg terraform -chdir=aws/envs/stg output -raw api_tunnel_command)"
+# terminal 1: tunnel 127.0.0.1:6444 → endpoint private:443 (output api_tunnel_command), mở lại khi rớt, tới khi Ctrl-C
+aws/scripts/tunnel.sh stg
 # terminal 2: context svp-stg, server https://127.0.0.1:6444, tls-server-name là host của endpoint
 eval "$(AWS_PROFILE=anhnv-stg terraform -chdir=aws/envs/stg output -raw kubeconfig_command)"
 AWS_PROFILE=anhnv-stg kubectl --context svp-stg get nodes
 ```
 
-1. Output `api_tunnel_command` gọi `aws ssm start-session` với document `AWS-StartPortForwardingSessionToRemoteHost`, target là instance
-   `svp-stg-ssm-bastion`, host là tên của endpoint private, cổng 443. IAM của role SSO quyết người học có được mở phiên không; CloudTrail
-   của `svp-stg` ghi sự kiện `StartSession`.
+1. `tunnel.sh` chạy output `api_tunnel_command`: `aws ssm start-session` với document `AWS-StartPortForwardingSessionToRemoteHost`,
+   target là instance `svp-stg-ssm-bastion`, host là tên của endpoint private, cổng 443. IAM của role SSO quyết người học có được mở
+   phiên không; CloudTrail của `svp-stg` ghi sự kiện `StartSession`.
 2. Session Manager nối phiên qua SSM agent trên bastion. Agent tự mở kết nối ra Systems Manager (qua interface endpoint `ssm`,
    `ssmmessages`, `ec2messages` của VPC), nên bastion không có cổng vào, khoá SSH hay IP công khai. Máy người học nghe ở `127.0.0.1:6444`.
 3. Output `kubeconfig_command` chạy `aws eks update-kubeconfig --alias svp-stg`, rồi đổi server của cluster thành
@@ -81,8 +81,10 @@ AWS_PROFILE=anhnv-stg kubectl --context svp-stg get nodes
    `svp-stg-ssm-bastion` (cùng với rule của node).
 5. API server xác thực token qua access entry: danh tính đã chạy `apply` có quyền cluster admin (chương [10. EKS](10-eks.md)). Token của
    người khác không có access entry thì bị từ chối dù tunnel mở.
-6. Script buổi (`tf.sh`, `bootstrap.sh`) kiểm tunnel đang mở trên cổng của env trước mọi lệnh tới API (`need_tunnel` của `lib.sh`); root
-   `aws/gitops/stg` dùng cùng tunnel qua `api_server_url`. Tunnel đóng thì mọi lệnh dừng ở bước kiểm, không lệnh nào tới cluster kia.
+6. Script buổi (`tf.sh`, `bootstrap.sh`) hỏi API qua cổng của env trước mọi lệnh tới API (`need_tunnel` của `lib.sh`:
+   `curl -sk --max-time 5` tới `https://127.0.0.1:6444/livez`); có câu trả lời HTTP, kể cả `401`, mới là tunnel sống, vì cổng local vẫn
+   nghe sau khi kênh của phiên đã đóng. `tunnel.sh` dùng cùng phép đó mỗi 30 giây để mở lại phiên. Root `aws/gitops/stg` dùng cùng tunnel
+   qua `api_server_url`. Tunnel chết thì mọi lệnh dừng ở bước kiểm, không lệnh nào tới cluster kia.
 
 Ở prd, cùng lệnh với `anhnv-prd`, `--context svp-prd` và cổng của `prd.tfvars`. Hai env khác cổng nên một lệnh nhầm context không tới
 được cluster kia.
@@ -148,6 +150,9 @@ AWS_PROFILE=anhnv-stg kubectl --context svp-stg get nodes
   khác trong VPC. Ví dụ đời thực:
   - Document `AWS-StartPortForwardingSessionToRemoteHost` chuyển `127.0.0.1:6444` tới endpoint private của API, cổng 443.
   - Sự kiện `StartSession` trong CloudTrail cho biết ai mở tunnel, lúc nào.
+  - Phiên đóng sau idle timeout của Session Manager (mặc định 20 phút, đặt được 1–60, trong preferences của account); timer chỉ reset
+    theo input phía client, và tài liệu không nói traffic qua cổng của phiên port forwarding có tính không. Một buổi dài hơn mọi idle
+    timeout, nên `tunnel.sh` mở lại phiên khi API không trả lời.
   - Không role IAM nào có `ssm:StartSession` thì không ai mở được tunnel dù biết id instance.
 - **Ở svp:** module `ssm-bastion`, file `ssm-bastion.tf` của root: instance `t4g.nano` Graviton, AMI Amazon Linux 2023 arm64 mới nhất
   (tham số SSM công khai), chỉ IMDSv2 hop limit 1, đĩa gp3 mã hoá, role `svp-<env>-ssm-bastion` chỉ có `AmazonSSMManagedInstanceCore`,

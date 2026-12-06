@@ -57,13 +57,20 @@ gỡ là hai dòng `Destruction complete after …` của bước 27; plan lần
 env](session-stg-check-edge-media.md#plan-lần-hai-của-root-env):
 
 ```sh
-AWS_PROFILE=anhnv-stg aws --no-cli-pager kafka list-clusters-v2 --cluster-name-filter svp-stg --region ap-southeast-1 --output text \
-  --query 'ClusterInfoList[].[State,Provisioned.CurrentBrokerSoftwareInfo.KafkaVersion,Provisioned.BrokerNodeGroupInfo.InstanceType,Provisioned.NumberOfBrokerNodes]'
-AWS_PROFILE=anhnv-stg aws --no-cli-pager kafka list-clusters-v2 --cluster-name-filter svp-stg --region ap-southeast-1 --output text \
-  --query 'ClusterInfoList[].Provisioned.[ClientAuthentication.Sasl.Scram.Enabled,ClientAuthentication.Sasl.Iam.Enabled,EncryptionInfo.EncryptionInTransit.ClientBroker]'
-AWS_PROFILE=anhnv-stg aws --no-cli-pager elasticache describe-replication-groups --replication-group-id svp-stg --region ap-southeast-1 --output text \
-  --query 'ReplicationGroups[].[Status,TransitEncryptionMode,AtRestEncryptionEnabled,length(MemberClusters)]'
-AWS_PROFILE=anhnv-stg aws --no-cli-pager elasticache describe-users --region ap-southeast-1 --output text \
+q='ClusterInfoList[].[State,Provisioned.CurrentBrokerSoftwareInfo.KafkaVersion,'
+q="${q}Provisioned.BrokerNodeGroupInfo.InstanceType,Provisioned.NumberOfBrokerNodes]"
+AWS_PROFILE=anhnv-stg aws --no-cli-pager kafka list-clusters-v2 --cluster-name-filter svp-stg \
+  --region ap-southeast-1 --output text --query "$q"
+q='ClusterInfoList[].Provisioned.[ClientAuthentication.Sasl.Scram.Enabled,'
+q="${q}ClientAuthentication.Sasl.Iam.Enabled,EncryptionInfo.EncryptionInTransit.ClientBroker]"
+AWS_PROFILE=anhnv-stg aws --no-cli-pager kafka list-clusters-v2 --cluster-name-filter svp-stg \
+  --region ap-southeast-1 --output text --query "$q"
+q='ReplicationGroups[].[Status,TransitEncryptionMode,'
+q="${q}AtRestEncryptionEnabled,length(MemberClusters)]"
+AWS_PROFILE=anhnv-stg aws --no-cli-pager elasticache describe-replication-groups \
+  --replication-group-id svp-stg --region ap-southeast-1 --output text --query "$q"
+AWS_PROFILE=anhnv-stg aws --no-cli-pager elasticache describe-users --region ap-southeast-1 \
+  --output text \
   --query "Users[?starts_with(UserId, 'svp-stg-')].[UserName,Status,AccessString]"
 ```
 
@@ -75,15 +82,22 @@ Chuỗi khác dạng đó (ElastiCache viết lại khác) là mục "Xem lại 
 (c) Topic, ACL, và một service bị từ chối trên topic không có ACL của nó. Topic thử `svp-acl-check` tạo bằng `svp-admin` rồi xoá ngay:
 
 ```sh
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec deploy/svp-ops -c kafka -- /opt/svp/bin/svp-kafka topics --list --exclude-internal
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec deploy/svp-ops -c kafka -- /opt/svp/bin/svp-kafka acls --list --principal User:svp-feed-service
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec deploy/svp-ops -c kafka -- /opt/svp/bin/svp-kafka topics --create --topic svp-acl-check --partitions 1
-pw=$(AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get secret feed-service-env -o jsonpath='{.data.KAFKA_SASL_PASSWORD}' | base64 --decode)
-printf '%s\nprobe\n' "$pw" | AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec -i deploy/svp-ops -c kafka -- \
-  env SVP_AS_USER=svp-feed-service /opt/svp/bin/svp-kafka console-producer --topic svp-acl-check --producer-property max.block.ms=15000 2>&1 |
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec deploy/svp-ops -c kafka \
+  -- /opt/svp/bin/svp-kafka topics --list --exclude-internal
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec deploy/svp-ops -c kafka \
+  -- /opt/svp/bin/svp-kafka acls --list --principal User:svp-feed-service
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec deploy/svp-ops -c kafka \
+  -- /opt/svp/bin/svp-kafka topics --create --topic svp-acl-check --partitions 1
+pw=$(AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get secret feed-service-env \
+  -o jsonpath='{.data.KAFKA_SASL_PASSWORD}' | base64 --decode)
+printf '%s\nprobe\n' "$pw" | AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec \
+  -i deploy/svp-ops -c kafka -- \
+  env SVP_AS_USER=svp-feed-service /opt/svp/bin/svp-kafka console-producer --topic svp-acl-check \
+  --producer-property max.block.ms=15000 2>&1 |
   grep -m 1 -oE '(TopicAuthorization|SaslAuthentication)Exception[^\[]*(\[[^]]*\])?'
 unset pw
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec deploy/svp-ops -c kafka -- /opt/svp/bin/svp-kafka topics --delete --topic svp-acl-check
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec deploy/svp-ops -c kafka \
+  -- /opt/svp/bin/svp-kafka topics --delete --topic svp-acl-check
 ```
 
 Mong tám topic (`video.lifecycle.v1`, `media.transcodes.v1`, `user.follows.v1`, `engagement.views.v1` và bốn topic `.dlq` của chúng); ACL
@@ -95,13 +109,17 @@ apply): đọc lại sau 10 phút, còn thì dán cho AI.
 (d) ACL Valkey chặn db và tiền tố khoá của service khác (mật khẩu là phần giữa `:` và `@` của `REDIS_URL` trong Secret của service):
 
 ```sh
-pw=$(AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get secret feed-service-env -o jsonpath='{.data.REDIS_URL}' | base64 --decode |
+pw=$(AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get secret feed-service-env \
+  -o jsonpath='{.data.REDIS_URL}' | base64 --decode |
   sed -E 's#^rediss://[^:]+:([A-Za-z0-9]+)@.*#\1#')
-printf '%s\nSELECT 10\nSELECT 14\n' "$pw" | AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec -i deploy/svp-ops -c valkey -- \
+printf '%s\nSELECT 10\nSELECT 14\n' "$pw" | AWS_PROFILE=anhnv-stg kubectl --context svp-stg \
+  -n svp-data exec -i deploy/svp-ops -c valkey -- \
   env SVP_AS_USER=svp-feed-service /opt/svp/bin/svp-valkey
-pw=$(AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get secret gateway-env -o jsonpath='{.data.REDIS_URL}' | base64 --decode |
+pw=$(AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get secret gateway-env \
+  -o jsonpath='{.data.REDIS_URL}' | base64 --decode |
   sed -E 's#^rediss://[^:]+:([A-Za-z0-9]+)@.*#\1#')
-printf '%s\nGET svp:feed:explore:check\nGET svp:gw:check\n' "$pw" | AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec -i deploy/svp-ops -c valkey -- \
+printf '%s\nGET svp:feed:explore:check\nGET svp:gw:check\n' "$pw" | AWS_PROFILE=anhnv-stg kubectl \
+  --context svp-stg -n svp-data exec -i deploy/svp-ops -c valkey -- \
   env SVP_AS_USER=svp-gateway /opt/svp/bin/svp-valkey -n 10
 unset pw
 ```
@@ -115,7 +133,8 @@ partitions)" có đường của bốn group `video-service`, `engagement-servic
 Collector, user `svp-otelcol`). Đối chiếu với broker:
 
 ```sh
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec deploy/svp-ops -c kafka -- /opt/svp/bin/svp-kafka consumer-groups --describe --all-groups
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec deploy/svp-ops -c kafka \
+  -- /opt/svp/bin/svp-kafka consumer-groups --describe --all-groups
 ```
 
 Mong cột `LAG` của mỗi group cùng cỡ với panel. Panel trống: dán lỗi của receiver
@@ -150,7 +169,9 @@ host image theo namespace:
 
 ```sh
 AWS_PROFILE=anhnv-stg kubectl --context svp-stg get pods -A -o json |
-  jq -r '.items[] | .metadata.namespace as $n | ((.spec.initContainers // [])[], .spec.containers[]) | "\($n) \(.image | split("/")[0])"' |
+  jq -r '.items[] | .metadata.namespace as $n
+    | ((.spec.initContainers // [])[], .spec.containers[])
+    | "\($n) \(.image | split("/")[0])"' |
   sort | uniq -c | sed "s/$SVP_AWS_STG_ACCOUNT_ID/<account>/g"
 ```
 
@@ -165,11 +186,14 @@ img=$(AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get pods -o json |
   jq -r '[.items[].spec.containers[].image | select(contains("/svp-backend/gateway@"))][0]')
 echo "$img" | sed "s/$SVP_AWS_STG_ACCOUNT_ID/<account>/"
 export DOCKER_CONFIG=$(mktemp -d)
-AWS_PROFILE=anhnv-stg aws --no-cli-pager ecr get-login-password --region ap-southeast-1 | cosign login "$ecr" -u AWS --password-stdin
+AWS_PROFILE=anhnv-stg aws --no-cli-pager ecr get-login-password --region ap-southeast-1 | cosign \
+  login "$ecr" -u AWS --password-stdin
+wf=https://github.com/anhnvcoder/svp-backend/.github/workflows/images.yml@refs/heads/main
 ident=(--certificate-oidc-issuer https://token.actions.githubusercontent.com
-  --certificate-identity https://github.com/anhnvcoder/svp-backend/.github/workflows/images.yml@refs/heads/main)
+  --certificate-identity "$wf")
 cosign verify "${ident[@]}" "$img" >/dev/null 2>&1 && echo "signature verified"
-for t in vuln slsaprovenance1; do cosign verify-attestation --type "$t" "${ident[@]}" "$img" >/dev/null 2>&1 && echo "$t verified"; done
+for t in vuln slsaprovenance1; do cosign verify-attestation --type "$t" "${ident[@]}" "$img" \
+  >/dev/null 2>&1 && echo "$t verified"; done
 rm -rf "$DOCKER_CONFIG"; unset DOCKER_CONFIG
 ```
 
@@ -180,19 +204,25 @@ tới buổi prd, khi prd chạy với `inspector_ecr` `always` và Inspector c�
 [ADR-0078](https://github.com/anhnvcoder/svp-backend/blob/main/docs/adr/0078-paid-features-lean-defaults.md) §7):
 
 ```sh
-AWS_PROFILE=anhnv-stg aws --no-cli-pager ecr get-registry-scanning-configuration --region ap-southeast-1 --output text \
+AWS_PROFILE=anhnv-stg aws --no-cli-pager ecr get-registry-scanning-configuration \
+  --region ap-southeast-1 --output text \
   --query 'scanningConfiguration.[scanType,rules[0].scanFrequency]'
 ```
 
 Cờ `always`: Inspector quét repo cache (image bên thứ ba vừa làm nóng; vài phút sau khi image vào cache), không quét repo phát hành:
 
 ```sh
-AWS_PROFILE=anhnv-stg aws --no-cli-pager inspector2 list-coverage --region ap-southeast-1 --output text \
+AWS_PROFILE=anhnv-stg aws --no-cli-pager inspector2 list-coverage --region ap-southeast-1 \
+  --output text \
   --filter-criteria '{"resourceType":[{"comparison":"EQUALS","value":"AWS_ECR_CONTAINER_IMAGE"}]}' \
   --query 'coveredResources[].scanStatus.statusCode' | tr '\t' '\n' | sort | uniq -c
-AWS_PROFILE=anhnv-stg aws --no-cli-pager inspector2 list-findings --region ap-southeast-1 --max-results 10 --output text \
-  --filter-criteria '{"resourceType":[{"comparison":"EQUALS","value":"AWS_ECR_CONTAINER_IMAGE"}],"findingStatus":[{"comparison":"EQUALS","value":"ACTIVE"}]}' \
-  --sort-criteria field=SEVERITY,sortOrder=DESC --query 'findings[].[severity,resources[0].details.awsEcrContainerImage.repositoryName,title]'
+fc='{"resourceType":[{"comparison":"EQUALS","value":"AWS_ECR_CONTAINER_IMAGE"}],'
+fc="${fc}"'"findingStatus":[{"comparison":"EQUALS","value":"ACTIVE"}]}'
+AWS_PROFILE=anhnv-stg aws --no-cli-pager inspector2 list-findings --region ap-southeast-1 \
+  --max-results 10 --output text \
+  --filter-criteria "$fc" \
+  --sort-criteria field=SEVERITY,sortOrder=DESC \
+  --query 'findings[].[severity,resources[0].details.awsEcrContainerImage.repositoryName,title]'
 ```
 
 Mong phần lớn image `ACTIVE` (đang được quét liên tục); ít nhất một finding, repo của nó bắt đầu bằng `ghcr/`, `docker-hub/`, `quay/`,
@@ -208,13 +238,17 @@ pod, Kyverno và External Secrets vẫn gọi được API qua đó:
 
 ```sh
 jq -r .vpcCidr "$values"
-AWS_PROFILE=anhnv-stg aws --no-cli-pager ec2 describe-vpc-endpoints --region ap-southeast-1 --output text \
+AWS_PROFILE=anhnv-stg aws --no-cli-pager ec2 describe-vpc-endpoints --region ap-southeast-1 \
+  --output text \
   --filters "Name=vpc-id,Values=$(jq -r .vpcId "$values")" Name=vpc-endpoint-type,Values=Interface \
   --query 'VpcEndpoints[].[ServiceName,State,PrivateDnsEnabled,length(SubnetIds)]' | sort
-for n in sts secretsmanager logs api.ecr "$ecr" aps-workspaces aps xray ssm ec2 elasticloadbalancing sqs eks-auth; do
-  case $n in *.amazonaws.com) h=$n ;; eks-auth) h=eks-auth.ap-southeast-1.api.aws ;; *) h=$n.ap-southeast-1.amazonaws.com ;; esac
+for n in sts secretsmanager logs api.ecr "$ecr" aps-workspaces aps xray ssm ec2 \
+  elasticloadbalancing sqs eks-auth; do
+  case $n in *.amazonaws.com) h=$n ;; eks-auth) h=eks-auth.ap-southeast-1.api.aws ;; *) \
+    h=$n.ap-southeast-1.amazonaws.com ;; esac
   printf '%s ' "$h" | sed "s/$SVP_AWS_STG_ACCOUNT_ID/<account>/"
-  AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec deploy/svp-ops -c valkey -- nslookup "$h" 2>/dev/null |
+  AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-data exec deploy/svp-ops -c valkey \
+    -- nslookup "$h" 2>/dev/null |
     awk '/^Address/ && !/:53$/ { printf "%s ", $NF } END { print "" }'
 done
 ```
@@ -230,9 +264,13 @@ Rồi Kyverno, External Secrets và Pod Identity:
 AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n kyverno get pods
 AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n external-secrets get pods
 AWS_PROFILE=anhnv-stg kubectl --context svp-stg get externalsecrets.external-secrets.io -A -o json |
-  jq -r '[.items[] | select(any(.status.conditions[]?; .type == "Ready" and .status == "True") | not)
-    | "\(.metadata.namespace)/\(.metadata.name)"] as $bad | "\(.items | length) ExternalSecrets, not Ready: \($bad | if length == 0 then "none" else join(" ") end)"'
-AWS_PROFILE=anhnv-stg aws --no-cli-pager eks list-pod-identity-associations --cluster-name svp-stg --region ap-southeast-1 \
+  jq -r '[.items[]
+    | select(any(.status.conditions[]?; .type == "Ready" and .status == "True") | not)
+    | "\(.metadata.namespace)/\(.metadata.name)"] as $bad
+    | "\(.items | length) ExternalSecrets, not Ready: \($bad
+      | if length == 0 then "none" else join(" ") end)"'
+AWS_PROFILE=anhnv-stg aws --no-cli-pager eks list-pod-identity-associations --cluster-name svp-stg \
+  --region ap-southeast-1 \
   --query 'associations[].[namespace,serviceAccount]' --output text | sort
 ```
 
@@ -255,7 +293,8 @@ promql 'count by (job) (up{cluster="svp-stg"})'
 promql 'count by (service_name) ({__name__=~"svp_.+"})'
 promql 'sum by (client, server) (traces_service_graph_request_total)'
 insights /svp/stg/otel "$(( $(date +%s) - 900 ))" "$(date +%s)" 'stats count(*) as records'
-insights aws/spans "$(( $(date +%s) - 900 ))" "$(date +%s)" 'stats count(*) as spans, count_distinct(traceId) as traces'
+insights aws/spans "$(( $(date +%s) - 900 ))" "$(date +%s)" \
+  'stats count(*) as spans, count_distinct(traceId) as traces'
 ```
 
 Mong: mỗi job mà agent scrape một dòng (cluster `svp-stg`); mỗi service của lab đang nhận tải một dòng (metric OTLP của Collector, tên như
@@ -264,7 +303,10 @@ trên Prometheus); cặp `client`, `server` của các lời gọi gateway → s
 Trễ remote write của agent (số đo cho ADR-0063 §8, giây; tiêu chí ≤ 30):
 
 ```sh
-promql 'max(max_over_time((prometheus_remote_storage_highest_timestamp_in_seconds - ignoring(remote_name, url) group_right prometheus_remote_storage_queue_highest_sent_timestamp_seconds)[30m:30s]))'
+q='max(max_over_time((prometheus_remote_storage_highest_timestamp_in_seconds
+  - ignoring(remote_name, url) group_right
+  prometheus_remote_storage_queue_highest_sent_timestamp_seconds)[30m:30s]))'
+promql "$q"
 ```
 
 Cờ `managed_grafana` khác `off`, trên AMG (mục [Dashboard SLO khi giữ tải](session-stg-check-release.md#dashboard-slo-khi-giữ-tải)):
@@ -275,9 +317,13 @@ media](session-stg-check-edge-media.md#phát-video-và-cors-của-media)); hai p
 Operator đã đồng bộ:
 
 ```sh
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-obs get \
-  grafanas.grafana.integreatly.org,grafanadatasources.grafana.integreatly.org,grafanadashboards.grafana.integreatly.org -o json |
-  jq -r '.items[] | "\(.kind) \(.metadata.name) \(.status.stage // "") \([.status.conditions[]? | "\(.type)=\(.status)"] | join(","))"'
+crds=grafanas.grafana.integreatly.org
+crds=$crds,grafanadatasources.grafana.integreatly.org
+crds=$crds,grafanadashboards.grafana.integreatly.org
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-obs get "$crds" -o json |
+  jq -r '.items[]
+    | "\(.kind) \(.metadata.name) \(.status.stage // "") "
+      + ([.status.conditions[]? | "\(.type)=\(.status)"] | join(","))'
 ```
 
 Mong một `Grafana` (`stage` hoàn tất), hai `GrafanaDatasource`, mỗi dashboard một `GrafanaDashboard`, mọi điều kiện `…=True`.
@@ -293,9 +339,11 @@ Luật của chart ở AMP, chu kỳ 30 s của overlay stg (quota mặc định
 [`platform-setup.md`](platform-setup.md#bước-8-quota-chu-kỳ-luật-amp)), Alertmanager của AMP gửi SNS:
 
 ```sh
-AWS_PROFILE=anhnv-stg aws --no-cli-pager amp list-rule-groups-namespaces --workspace-id "$ws" --region ap-southeast-1 \
+AWS_PROFILE=anhnv-stg aws --no-cli-pager amp list-rule-groups-namespaces --workspace-id "$ws" \
+  --region ap-southeast-1 \
   --query 'ruleGroupsNamespaces[].[name,status.statusCode]' --output text
-AWS_PROFILE=anhnv-stg aws --no-cli-pager amp describe-alert-manager-definition --workspace-id "$ws" --region ap-southeast-1 \
+AWS_PROFILE=anhnv-stg aws --no-cli-pager amp describe-alert-manager-definition \
+  --workspace-id "$ws" --region ap-southeast-1 \
   --query 'alertManagerDefinition.status.statusCode' --output text
 amp_get api/v1/rules | jq -r '.data.groups[] | "\(.name) \(.interval) \(.rules | length)"'
 ```
@@ -309,8 +357,10 @@ rulegroupsnamespaces.prometheusservice.services.k8s.aws`.
   (selfHeal của `svp-observability`) tạo lại nó, controller gửi request mới:
 
   ```sh
-  AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-obs get rulegroupsnamespaces.prometheusservice.services.k8s.aws
-  AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-obs delete rulegroupsnamespaces.prometheusservice.services.k8s.aws <tên>
+  AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-obs get \
+    rulegroupsnamespaces.prometheusservice.services.k8s.aws
+  AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp-obs delete \
+    rulegroupsnamespaces.prometheusservice.services.k8s.aws <tên>
   ```
 
   Mong CR có lại sau vài giây (lệnh đầu), namespace ở AMP `CREATING` rồi `ACTIVE` (lệnh đầu của mục). Không xoá namespace ở AMP bằng tay.
@@ -336,18 +386,27 @@ Rollout bị abort, Application `gateway` thành Degraded, và sau 10 phút lu�
 
 ```sh
 aws/scripts/check-account.sh stg
-AWS_PROFILE=anhnv-stg aws --no-cli-pager iam put-role-policy --role-name svp-stg-argo-rollouts --policy-name svp-session-deny-query --region us-east-1 \
-  --policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Deny","Action":"aps:QueryMetrics","Resource":"*"}]}'
+deny='{"Version":"2012-10-17","Statement":[{"Effect":"Deny",'
+deny="${deny}"'"Action":"aps:QueryMetrics","Resource":"*"}]}'
+AWS_PROFILE=anhnv-stg aws --no-cli-pager iam put-role-policy --role-name svp-stg-argo-rollouts \
+  --policy-name svp-session-deny-query --region us-east-1 --policy-document "$deny"
 date -u +%Y-%m-%dT%H:%M:%SZ | tee "$SVP_SESSION_DIR/canary-deny-start"
 ```
 
 Merge PR, rồi đọc mỗi phút (Argo CD sync trong vài phút; AnalysisRun nền đo từ giây 60 của canary):
 
 ```sh
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get rollout gateway -o jsonpath='{.status.phase} {.status.abort} {.status.message}{"\n"}'
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get analysisruns.argoproj.io --sort-by=.metadata.creationTimestamp -o json |
-  jq -r '.items[-2:][] | "\(.metadata.name) \(.status.phase) \([.status.metricResults[]? | "\(.name): \(.measurements[-1] | "\(.phase) \(.value // "") \(.message // "")")"] | join("; "))"'
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get httproute api -o jsonpath='{.spec.rules[0].backendRefs[*].weight}{"\n"}'
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get rollout gateway \
+  -o jsonpath='{.status.phase} {.status.abort} {.status.message}{"\n"}'
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get analysisruns.argoproj.io \
+  --sort-by=.metadata.creationTimestamp -o json |
+  jq -r '.items[-2:][]
+    | "\(.metadata.name) \(.status.phase) "
+      + ([.status.metricResults[]?
+        | "\(.name): \(.measurements[-1] | "\(.phase) \(.value // "") \(.message // "")")"]
+        | join("; "))'
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get httproute api \
+  -o jsonpath='{.spec.rules[0].backendRefs[*].weight}{"\n"}'
 ```
 
 Mong: AnalysisRun mới nhất `gateway-…` `Error`, measurement `Error` nêu `AccessDenied` hay `403`; Rollout `Degraded true` với message
@@ -355,7 +414,8 @@ Mong: AnalysisRun mới nhất `gateway-…` `Error`, measurement `Error` nêu `
 `for` 10 phút, `rule_query_offset` 60 s, chu kỳ đánh giá):
 
 ```sh
-amp_get api/v1/alerts | jq -r '.data.alerts[] | "\(.labels.alertname) \(.labels.name // "-") \(.labels.severity) \(.state) \(.activeAt)"'
+amp_get api/v1/alerts | jq -r '.data.alerts[]
+  | "\(.labels.alertname) \(.labels.name // "-") \(.labels.severity) \(.state) \(.activeAt)"'
 ```
 
 Mong dòng `ArgoCDApplicationDegraded gateway page firing` (Application cha có thể có dòng của mình); vài phút sau một thư SNS của topic
@@ -369,17 +429,24 @@ trong `timeline.tsv` cộng 2 phút lên tải; còn ≥ 6 phút giữ tải):
 
 ```sh
 aws/scripts/check-account.sh stg
-AWS_PROFILE=anhnv-stg aws --no-cli-pager iam delete-role-policy --role-name svp-stg-argo-rollouts --policy-name svp-session-deny-query --region us-east-1
-AWS_PROFILE=anhnv-stg aws --no-cli-pager iam list-role-policies --role-name svp-stg-argo-rollouts --region us-east-1 --query PolicyNames --output text
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp patch rollout gateway --subresource=status --type=merge -p '{"status":{"abort":false}}'
+AWS_PROFILE=anhnv-stg aws --no-cli-pager iam delete-role-policy --role-name svp-stg-argo-rollouts \
+  --policy-name svp-session-deny-query --region us-east-1
+AWS_PROFILE=anhnv-stg aws --no-cli-pager iam list-role-policies --role-name svp-stg-argo-rollouts \
+  --region us-east-1 --query PolicyNames --output text
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp patch rollout gateway --subresource=status \
+  --type=merge -p '{"status":{"abort":false}}'
 ```
 
 Dòng `list-role-policies` không còn `svp-session-deny-query`. Lệnh `patch` là "retry" của Argo Rollouts (gỡ cờ abort): canary chạy lại từ
 25 %, khoảng 3–4 phút. Đọc lại bằng khối đọc ở trên, rồi giá trị mọi lần đo của hai AnalysisRun mới nhất:
 
 ```sh
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get analysisruns.argoproj.io --sort-by=.metadata.creationTimestamp -o json |
-  jq -r '.items[-2:][] | "\(.metadata.name) \(.status.phase) \([.status.metricResults[]? | "\(.name)=\([.measurements[].value] | join(","))"] | join("; "))"'
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get analysisruns.argoproj.io \
+  --sort-by=.metadata.creationTimestamp -o json |
+  jq -r '.items[-2:][]
+    | "\(.metadata.name) \(.status.phase) "
+      + ([.status.metricResults[]? | "\(.name)=\([.measurements[].value] | join(","))"]
+        | join("; "))'
 ```
 
 Mong Rollout `Healthy` (cờ abort `false`), trọng số `100 0` sau khi promote xong, hai AnalysisRun (nền và `…-gate`) `Successful`, mọi
@@ -391,23 +458,33 @@ Hai AnalysisRun thủ công, cùng metric `canary-5xx-ratio` của template `gat
 luôn đúng (`result[0] >= -1`, mong `Failed`), một cái trỏ workspace không có (mong `Error`); không Rollout nào dùng chúng:
 
 ```sh
-tpl=$(AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get analysistemplate gateway-canary-gate -o json)
+tpl=$(AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get analysistemplate \
+  gateway-canary-gate -o json)
 jq '{apiVersion: "argoproj.io/v1alpha1", kind: "AnalysisRun",
-  metadata: {generateName: "session-check-failed-", namespace: "svp", labels: {"svp-session-check": "true"}},
-  spec: {metrics: [.spec.metrics[0] | del(.successCondition) | .failureCondition = "result[0] >= -1"]}}' <<<"$tpl" |
+  metadata: {generateName: "session-check-failed-", namespace: "svp",
+    labels: {"svp-session-check": "true"}},
+  spec: {metrics: [.spec.metrics[0] | del(.successCondition)
+    | .failureCondition = "result[0] >= -1"]}}' <<<"$tpl" |
   AWS_PROFILE=anhnv-stg kubectl --context svp-stg create -f -
 jq '{apiVersion: "argoproj.io/v1alpha1", kind: "AnalysisRun",
-  metadata: {generateName: "session-check-error-", namespace: "svp", labels: {"svp-session-check": "true"}},
-  spec: {metrics: [.spec.metrics[0] | .provider.prometheus.address |= sub("ws-[0-9a-f-]+"; "ws-00000000-0000-0000-0000-000000000000")]}}' <<<"$tpl" |
+  metadata: {generateName: "session-check-error-", namespace: "svp",
+    labels: {"svp-session-check": "true"}},
+  spec: {metrics: [.spec.metrics[0] | .provider.prometheus.address
+    |= sub("ws-[0-9a-f-]+"; "ws-00000000-0000-0000-0000-000000000000")]}}' <<<"$tpl" |
   AWS_PROFILE=anhnv-stg kubectl --context svp-stg create -f -
 ```
 
 Một phút sau, đọc rồi xoá:
 
 ```sh
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get analysisruns.argoproj.io -l svp-session-check=true -o json |
-  jq -r '.items[] | "\(.metadata.name) \(.status.phase) \(.status.metricResults[0].measurements[-1] | "\(.phase) \(.value // "") \(.message // "")")"'
-AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp delete analysisruns.argoproj.io -l svp-session-check=true
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp get analysisruns.argoproj.io \
+  -l svp-session-check=true -o json |
+  jq -r '.items[]
+    | "\(.metadata.name) \(.status.phase) "
+      + (.status.metricResults[0].measurements[-1]
+        | "\(.phase) \(.value // "") \(.message // "")")'
+AWS_PROFILE=anhnv-stg kubectl --context svp-stg -n svp delete analysisruns.argoproj.io \
+  -l svp-session-check=true
 ```
 
 Mong `session-check-failed-… Failed Failed <số ≥ -1>` và `session-check-error-… Error Error … 404` (hay thông điệp không tìm thấy
@@ -425,9 +502,11 @@ lúc ghi ít nhất 10 phút, để mẫu, log, span đến trễ đã tới:
 
 ```sh
 d=.session/persist-$E; mkdir -p "$d"
-printf 'start=%s\nend=%s\n' '<UTC đầu khoảng, sau mốc svp-root-healthy, vd 2026-11-20T03:30:00Z>' '<UTC cuối khoảng>' >"$d/window.env"
+printf 'start=%s\nend=%s\n' '<UTC đầu khoảng, sau mốc svp-root-healthy, vd 2026-11-20T03:30:00Z>' \
+  '<UTC cuối khoảng>' >"$d/window.env"
 . "$d/window.env"
-insights aws/spans "$(date -j -u -f %Y-%m-%dT%H:%M:%SZ "$start" +%s)" "$(date -j -u -f %Y-%m-%dT%H:%M:%SZ "$end" +%s)" \
+insights aws/spans "$(date -j -u -f %Y-%m-%dT%H:%M:%SZ "$start" +%s)" \
+  "$(date -j -u -f %Y-%m-%dT%H:%M:%SZ "$end" +%s)" \
   'stats count(*) as spans by traceId | sort spans desc | limit 1'
 printf 'trace=%s\n' '<traceId vừa in>' >>"$d/window.env"
 ```
@@ -440,13 +519,18 @@ d=.session/persist-$E
 persist() {
   local s e
   . "$d/window.env"
-  s=$(date -j -u -f %Y-%m-%dT%H:%M:%SZ "$start" +%s); e=$(date -j -u -f %Y-%m-%dT%H:%M:%SZ "$end" +%s)
+  s=$(date -j -u -f %Y-%m-%dT%H:%M:%SZ "$start" +%s); \
+    e=$(date -j -u -f %Y-%m-%dT%H:%M:%SZ "$end" +%s)
   echo "== $start $end"
-  echo "== series per job"; promql "count by (job) (count_over_time(up{cluster=\"svp-$E\"}[$((e - s))s]))" "$e"
-  echo "== samples per job"; promql "sum by (job) (count_over_time(up{cluster=\"svp-$E\"}[$((e - s))s]))" "$e"
-  echo "== log records"; insights "/svp/$E/otel" "$s" "$e" 'stats count(*) as records' || echo "query failed"
+  echo "== series per job"; promql \
+    "count by (job) (count_over_time(up{cluster=\"svp-$E\"}[$((e - s))s]))" "$e"
+  echo "== samples per job"; promql \
+    "sum by (job) (count_over_time(up{cluster=\"svp-$E\"}[$((e - s))s]))" "$e"
+  echo "== log records"; insights "/svp/$E/otel" "$s" "$e" 'stats count(*) as records' || echo \
+    "query failed"
   echo "== spans of trace $trace"
-  insights aws/spans "$s" "$e" "filter traceId = \"$trace\" | stats count(*) as spans" || echo "query failed"
+  insights aws/spans "$s" "$e" "filter traceId = \"$trace\" | stats count(*) as spans" || echo \
+    "query failed"
 }
 ```
 

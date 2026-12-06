@@ -355,15 +355,25 @@ bước đỏ](../runbooks/session-stg.md#khi-một-bước-đỏ); destroy kẹ
 
 ### Tunnel SSM rớt
 
-- **Triệu chứng:** giữa pha 7, `kubectl` báo `EOF` rồi `TLS handshake timeout` tới `127.0.0.1:6444`; terminal tunnel đã thoát, hay treo ở
-  `Starting session with SessionId` mà không tới `Port 6444 opened`; port-forward của Argo CD UI chết theo. Rớt nhiều lần trong một buổi,
-  cách nhau không đều (từ khoảng 8 tới 27 phút), không theo idle timeout.
-- **Nguyên nhân:** Session Manager plugin cũ (1.2.536) trên máy người học; plugin in cảnh báo outdated khi mở phiên. Bastion `t4g.nano` bị
-  nghi trước rồi loại: SSM agent `Online`, status check đạt, `CPUCreditBalance` tăng (không bị bóp CPU). Bản 1.2.896 giữ tunnel ổn.
-- **Cách gỡ:** Ctrl-C ở terminal tunnel, mở lại; `bootstrap.sh stg wait` tự hỏi lại API, bước khác dừng với `FAIL no tunnel …` thì chạy lại
-  đúng bước đó; port-forward chỉ mở lúc cần ([Tunnel tới API](../runbooks/session-stg-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11)).
+- **Triệu chứng:** `kubectl` hay script báo `EOF` rồi `TLS handshake timeout` tới `127.0.0.1:6444` trong khi cổng vẫn nghe; hay terminal
+  tunnel đã thoát, treo ở `Starting session with SessionId` mà không tới `Port 6444 opened`; port-forward của Argo CD UI chết theo. Hai
+  kiểu: rớt nhiều lần cách nhau không đều (khoảng 8 tới 27 phút); hay rớt một lần khoảng 20 phút sau khi mở, dù API vẫn có traffic qua
+  tunnel.
+- **Nguyên nhân:** kiểu đầu là Session Manager plugin cũ (1.2.536) trên máy người học; plugin in cảnh báo outdated khi mở phiên. Bastion
+  `t4g.nano` bị nghi trước rồi loại: SSM agent `Online`, status check đạt, `CPUCreditBalance` tăng (không bị bóp CPU). Kiểu sau khớp idle
+  timeout mặc định 20 phút của Session Manager: [timer chỉ reset theo input phía
+  client](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-preferences-timeout.html) (phím, đổi cỡ cửa sổ, nối lại
+  phiên), tài liệu không nói traffic qua cổng có tính không, và [phiên hết idle timeout thì kênh
+  đóng](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-end.html), còn plugin vẫn giữ
+  cổng local. Session document kiểu `Port` không có cách đặt idle timeout riêng theo tài liệu (document đặt preferences phải là
+  `Standard_Stream`); preferences của account áp mọi phiên và tối đa 60 phút, vẫn ngắn hơn một buổi.
+- **Cách gỡ:** tunnel mở bằng `aws/scripts/tunnel.sh stg`, script tự mở lại phiên khi API không trả lời; `bootstrap.sh stg wait` tự hỏi
+  lại API, bước khác dừng với `FAIL no tunnel …` thì chờ dòng `session started` mới ở terminal tunnel rồi chạy lại đúng bước đó;
+  port-forward chỉ mở lúc cần ([Tunnel tới API](../runbooks/session-stg-deploy.md#tunnel-tới-api-sau-bước-9-trước-bước-11)).
 - **Chỗ giữ nó không lặp:** `preflight.sh plugin` từ chối plugin dưới 1.2.896, chạy đầu tiên trong `session.sh up` (điều kiện 3 của
-  runbook; [`operations.md`](../reference/operations.md#preflightsh-plugin)).
+  runbook; [`operations.md`](../reference/operations.md#preflightsh-plugin)). `tunnel.sh` hỏi API mỗi 30 giây và mở lại phiên;
+  `need_tunnel` của `lib.sh` coi tunnel sống chỉ khi API trả lời HTTP, không chỉ khi cổng nghe; `session.sh up` nhắc mở `tunnel.sh` ngay
+  sau `tf.sh stg env apply` ([`operations.md`](../reference/operations.md#tunnelsh)).
 
 ### AMP mã hoá CMK: mọi role chạm AMP cần KMS qua `aps`
 
